@@ -54,6 +54,7 @@ import {
   snapFurniturePosition,
 } from '../utils/geometry';
 import { loadFloorplanFile } from '../utils/pdf';
+import { getReferenceGhostLevel } from '../utils/levels';
 import { isCadFile, parseCadFile, type ParsedCadDocument } from '../utils/cadImport';
 import { CadImportModal } from '../components/CadImportModal';
 import { WallLayer } from './WallLayer';
@@ -127,8 +128,14 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
     moveFurnitureBatch,
     pushHistorySnapshot,
     showCropModal,
+    showGhostLevel,
     showToast,
   } = useProjectStore();
+
+  const ghostLevel = useMemo(
+    () => (showGhostLevel ? getReferenceGhostLevel(project) : null),
+    [showGhostLevel, project]
+  );
 
   const isDark = theme === 'dark';
   const containerRef = useRef<HTMLDivElement>(null);
@@ -738,7 +745,11 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
         ? 'cursor-crosshair'
         : 'cursor-default';
 
-  const showEmptyDropzone = step === 0 && !project.floorplan && project.walls.length === 0;
+  const showEmptyDropzone =
+    step === 0 &&
+    !project.floorplan &&
+    project.walls.length === 0 &&
+    !ghostLevel;
   // Quando la piantina di riferimento è visibile (Step 0 e Step 1), rende i muri sfumati per vedere porte e finestre sottostanti
   const effectiveWallOpacity = step !== 2 && Boolean(project.floorplan) ? wallOpacity : 1;
 
@@ -828,6 +839,77 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
               opacity={project.floorplan.opacity}
               listening={false}
             />
+          )}
+
+          {/* Overlay Ghost (carta lucida) del piano adiacente per allineare muri, scale e colonne bagno */}
+          {ghostLevel && (
+            <Group listening={false} opacity={0.34}>
+              {ghostLevel.walls
+                .filter((w) => !w.demolished)
+                .map((w) => {
+                  const pA = pointMetersToWorld(w.start);
+                  const pB = pointMetersToWorld(w.end);
+                  return (
+                    <Line
+                      key={`gw_${w.id}`}
+                      points={[pA.x, pA.y, pB.x, pB.y]}
+                      stroke="#6366f1"
+                      strokeWidth={Math.max(4, metersToWorld(w.thickness))}
+                      dash={[10, 6]}
+                      lineCap="square"
+                    />
+                  );
+                })}
+              {ghostLevel.furniture
+                .filter(
+                  (f) =>
+                    f.geometryType === 'stairs_straight' ||
+                    f.geometryType === 'stairs_l' ||
+                    f.geometryType === 'stairs_u' ||
+                    f.geometryType === 'wc' ||
+                    f.geometryType === 'sink' ||
+                    f.geometryType === 'bathroom_vanity' ||
+                    f.geometryType === 'shower' ||
+                    f.geometryType === 'bathtub' ||
+                    f.geometryType === 'kitchen_linear' ||
+                    f.geometryType === 'kitchen_l' ||
+                    f.geometryType === 'kitchen_peninsula' ||
+                    f.geometryType === 'kitchen_island'
+                )
+                .map((f) => {
+                  const p = pointMetersToWorld({ x: f.x, y: f.y });
+                  const w = metersToWorld(f.width);
+                  const d = metersToWorld(f.depth);
+                  const isStair = f.geometryType.startsWith('stairs_');
+                  return (
+                    <Group key={`gf_${f.id}`} x={p.x} y={p.y} rotation={f.rotation}>
+                      <Rect
+                        x={-w / 2}
+                        y={-d / 2}
+                        width={w}
+                        height={d}
+                        fill={isStair ? 'rgba(245,158,11,0.28)' : 'rgba(14,165,233,0.22)'}
+                        stroke={isStair ? '#d97706' : '#0284c7'}
+                        strokeWidth={1.6}
+                        dash={[6, 4]}
+                        cornerRadius={3}
+                      />
+                      {isStair && (
+                        <Text
+                          x={-w / 2}
+                          y={-6}
+                          width={w}
+                          align="center"
+                          text="SCALA"
+                          fontSize={10}
+                          fontStyle="bold"
+                          fill="#b45309"
+                        />
+                      )}
+                    </Group>
+                  );
+                })}
+            </Group>
           )}
 
           {/* Muri */}

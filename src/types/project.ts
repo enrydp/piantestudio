@@ -97,6 +97,7 @@ export type FurnitureCategory =
   | 'Cucina'
   | 'Camera'
   | 'Bagno'
+  | 'Giardino'
   | 'Impianti'
   | 'Scale'
   | 'Altro';
@@ -157,7 +158,28 @@ export type FurnitureGeometryType =
   | 'plant'
   | 'stairs_straight'
   | 'stairs_l'
-  | 'stairs_u';
+  | 'stairs_u'
+  | 'garden_lawn'
+  | 'garden_deck'
+  | 'garden_pool'
+  | 'garden_pergola'
+  | 'garden_umbrella'
+  | 'garden_table'
+  | 'garden_chair'
+  | 'garden_sofa'
+  | 'garden_sunbed'
+  | 'garden_bench'
+  | 'garden_bbq'
+  | 'garden_tree'
+  | 'garden_hedge'
+  | 'garden_planter'
+  | 'garden_fence'
+  | 'garden_lamp'
+  | 'garden_firepit'
+  | 'fireplace_classic'
+  | 'fireplace_modern'
+  | 'fireplace_corner'
+  | 'fireplace_bio';
 
 /** Elemento del catalogo mobili JSON (dimensioni in cm) */
 export interface FurnitureCatalogItem {
@@ -215,9 +237,28 @@ export interface Furniture {
   customGlbName?: string;
 }
 
-export type FloorTextureType = 'parquet' | 'piastrelle' | 'cemento';
+export type FloorTextureType = 'parquet' | 'piastrelle' | 'cemento' | 'prato';
 export type CameraMode3D = 'orbit' | 'top' | 'dollhouse' | 'first_person';
 export type RenderStylePreset = 'realistic' | 'studio' | 'evening' | 'cartoon' | 'sketch';
+export type LevelViewMode3D = 'all' | 'active' | 'exploded';
+
+/** Singolo piano / livello dell'edificio all'interno dello stesso progetto */
+export interface FloorLevel {
+  id: string;
+  /** Nome visualizzato (es. "Piano Terra", "Piano Primo", "Seminterrato") */
+  name: string;
+  /** Ordine verticale: -1 = Seminterrato, 0 = Piano Terra, 1 = Piano Primo, ecc. */
+  order: number;
+  /** Altezza netta del piano in metri (default 2.70) */
+  floorHeight: number;
+  /** Spessore del solaio strutturale in metri (default 0.25) */
+  slabThickness: number;
+  floorplan: FloorplanImage | null;
+  calibration: CalibrationData;
+  walls: Wall[];
+  openings: Opening[];
+  furniture: Furniture[];
+}
 
 /** Impostazioni di rendering 3D (Step 3) */
 export interface RenderSettings {
@@ -225,6 +266,8 @@ export interface RenderSettings {
   timeOfDay: number;
   /** Modalità di vista 3D */
   cameraMode: CameraMode3D;
+  /** Modalità visualizzazione livelli 3D (tutti impilati, solo attivo, vista esplosa) */
+  levelViewMode3D?: LevelViewMode3D;
   /** Texture del pavimento */
   floorTexture: FloorTextureType;
   /** Colore principale del pavimento HEX (personalizzabile per piastrelle, parquet e cemento) */
@@ -262,6 +305,10 @@ export type EditorTool =
 export interface ProjectData {
   name: string;
   version: string;
+  /** Elenco dei piani/livelli dell'edificio (sempre almeno 1 livello) */
+  levels?: FloorLevel[];
+  /** ID del piano attualmente attivo nell'editor */
+  activeLevelId?: string;
   floorplan: FloorplanImage | null;
   calibration: CalibrationData;
   walls: Wall[];

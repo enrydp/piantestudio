@@ -128,10 +128,11 @@ export const HeaderWizard: React.FC = () => {
       <nav aria-label="Fasi del progetto" className="flex items-center gap-1 overflow-x-auto py-1">
         {STEPS.map((s, idx) => {
           const isActive = step === s.id;
+          const allLevels = project.levels && project.levels.length > 0 ? project.levels : [project];
           const isDone =
-            (s.id === 0 && project.walls.length > 0) ||
-            (s.id === 1 && project.openings.length > 0) ||
-            (s.id === 2 && project.furniture.length > 0);
+            (s.id === 0 && allLevels.some((l) => l.walls.length > 0)) ||
+            (s.id === 1 && allLevels.some((l) => l.openings.length > 0)) ||
+            (s.id === 2 && allLevels.some((l) => l.furniture.length > 0));
 
           return (
             <React.Fragment key={s.id}>

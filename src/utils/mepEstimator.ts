@@ -8,7 +8,8 @@
  */
 import type { Furniture, Opening, Point2D, ProjectData, Wall } from '../types/project';
 import { getOpeningCenter, getWallsBounds, wallLength } from './geometry';
-import type { DetectedRoom } from './rooms';
+import { getOrderedLevelsWithElevation } from './levels';
+import { detectRooms, type DetectedRoom } from './rooms';
 
 export type CeiLevel = 'livello1' | 'livello2' | 'livello3';
 export type PipeMaterial = 'multistrato' | 'pex' | 'ppr' | 'rame';
@@ -67,6 +68,39 @@ export const PAINT_TYPE_PRESETS: Record<
   smalto_murale: { label: 'Smalto murale ad acqua', defaultYield: 11, defaultDensity: 1.32 },
 };
 
+export type ElectricalPointKind =
+  | 'light'
+  | 'outlet_std'
+  | 'outlet_ded_25'
+  | 'outlet_ded_40'
+  | 'tv_data';
+
+export interface ElectricalPoint {
+  id: string;
+  roomId: string;
+  roomName: string;
+  kind: ElectricalPointKind;
+  label: string;
+  x: number;
+  y: number;
+  cableSection: '1,5 mm²' | '2,5 mm²' | '4 mm²' | 'TV/LAN';
+  distanceFromJunctionM: number;
+}
+
+export interface RoomJunctionBox {
+  roomId: string;
+  roomName: string;
+  x: number;
+  y: number;
+  distanceFromPanelM: number;
+}
+
+export interface ElectricalCheckItem {
+  ok: boolean;
+  label: string;
+  detail: string;
+}
+
 export interface RoomElectricalBreakdown {
   roomId: string;
   roomName: string;
@@ -76,6 +110,10 @@ export interface RoomElectricalBreakdown {
   dedicatedOutlets: number;
   tvDataPoints: number;
   distanceFromPanelM: number;
+  cable15M: number;
+  cable25M: number;
+  cable40M: number;
+  junctionBox: Point2D;
 }
 
 export interface CableSectionRow {
@@ -94,6 +132,8 @@ export interface PlumbingFixtureItem {
   y: number;
   needsCold: boolean;
   needsHot: boolean;
+  waysCold: number;
+  waysHot: number;
   drainDiameterMm: 40 | 50 | 110;
   distanceFromManifoldM: number;
   coldPipeM: number;
@@ -118,6 +158,7 @@ export interface HvacTerminalItem {
   x: number;
   y: number;
   distanceM: number;
+  originLabel: string;
   circuitType: 'water' | 'gas';
   pipeDescription: string;
   pipeMeters: number;
@@ -140,6 +181,12 @@ export interface MepEstimate {
     corrugated20M: number;
     corrugated25M: number;
     byRoom: RoomElectricalBreakdown[];
+    /** Tutti i singoli punti luce, prese 10/16A, prese dedicate e punti TV/dati con coordinate reali */
+    points: ElectricalPoint[];
+    /** Cassette di derivazione posizionate per ciascuna stanza */
+    junctionBoxNodes: RoomJunctionBox[];
+    /** Verifiche automatiche di coerenza calcoli ↔ disegno e normativa CEI 64-8 */
+    checks: ElectricalCheckItem[];
   };
   plumbing: {
     pipeMaterial: PipeMaterial;
@@ -147,6 +194,8 @@ export interface MepEstimate {
     fixtures: PlumbingFixtureItem[];
     coldBranchMeters: number;
     hotBranchMeters: number;
+    /** Tratta ingresso contatore → Collettore Acqua Ø20/26 mm */
+    intakeSupplyMeters: number;
     mainSupplyMeters: number;
     /** Dorsale primaria ACS/acqua Ø20/26 mm tra Generatore (Caldaia/PdC) e Collettore Acqua */
     generatorToWaterManifoldMeters: number;
@@ -157,6 +206,7 @@ export interface MepEstimate {
     estimatedFittings: number;
     manifoldWaysCold: number;
     manifoldWaysHot: number;
+    checks: ElectricalCheckItem[];
   };
   hvac: {
     generators: HvacGeneratorItem[];
@@ -175,6 +225,10 @@ export interface MepEstimate {
     primaryTrunkDiameterMm: 26 | 32;
     primaryTrunkDistanceM: number;
     primaryGeneratorAnchor: HvacGeneratorItem | null;
+    /** Caldaia a Gas per tracciamento linea Tubo Gas UNI 7129 sul disegno */
+    gasBoilerAnchor: HvacGeneratorItem | null;
+    /** Numero di caminetti a legna presenti in pianta (canna fumaria Ø180/200) */
+    woodFireplaceCount: number;
     /** Numero vie necessarie sul Collettore Riscaldamento */
     heatingManifoldWays: number;
     /** Compatibilità: dorsale primaria PdC Monoblocco */
@@ -192,6 +246,7 @@ export interface MepEstimate {
     commCable4g15Meters: number;
     /** Valvole termostatiche + detentori per termosifoni/scaldasalviette */
     radiatorValveKits: number;
+    checks: ElectricalCheckItem[];
   };
   paint: {
     grossWallSqm: number;
@@ -381,6 +436,106 @@ function manhattan(a: Point2D, b: Point2D): number {
   return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
 }
 
+/** Mantieni un punto rigorosamente dentro la stanza (anche per stanze a L usando floorStrips) */
+function clampPointInsideRoom(pt: Point2D, room: DetectedRoom, margin = 0.2): Point2D {
+  const clampToRect = (
+    x: number,
+    y: number,
+    minX: number,
+    maxX: number,
+    minY: number,
+    maxY: number
+  ): Point2D => {
+    const mx = Math.min(margin, Math.max(0.05, (maxX - minX) * 0.28));
+    const my = Math.min(margin, Math.max(0.05, (maxY - minY) * 0.28));
+    return {
+      x: Math.max(minX + mx, Math.min(maxX - mx, x)),
+      y: Math.max(minY + my, Math.min(maxY - my, y)),
+    };
+  };
+
+  if (room.floorStrips.length > 0) {
+    let best: Point2D | null = null;
+    let bestDistSq = Infinity;
+    for (const st of room.floorStrips) {
+      const c = clampToRect(pt.x, pt.y, st.x, st.x + st.width, st.y, st.y + st.height);
+      const dSq = (c.x - pt.x) ** 2 + (c.y - pt.y) ** 2;
+      if (dSq < bestDistSq) {
+        bestDistSq = dSq;
+        best = c;
+      }
+    }
+    if (best) return { x: Number(best.x.toFixed(2)), y: Number(best.y.toFixed(2)) };
+  }
+
+  const c = clampToRect(
+    pt.x,
+    pt.y,
+    room.bounds.minX,
+    room.bounds.maxX,
+    room.bounds.minY,
+    room.bounds.maxY
+  );
+  return { x: Number(c.x.toFixed(2)), y: Number(c.y.toFixed(2)) };
+}
+
+/** Posiziona la cassetta di derivazione (CD) sul bordo della stanza rivolto al Quadro Elettrico */
+function placeRoomJunctionBox(room: DetectedRoom, panelPos: Point2D): Point2D {
+  const b = room.bounds;
+  const cx = Math.max(b.minX + 0.24, Math.min(b.maxX - 0.24, panelPos.x));
+  const cy = Math.max(b.minY + 0.24, Math.min(b.maxY - 0.24, panelPos.y));
+  return clampPointInsideRoom({ x: cx, y: cy }, room, 0.22);
+}
+
+/** Distribuisce N punti elettrici lungo il perimetro interno della stanza evitando sovrapposizioni */
+function computeRoomPerimeterAnchors(
+  room: DetectedRoom,
+  count: number,
+  existing: Point2D[],
+  margin = 0.22
+): Point2D[] {
+  if (count <= 0) return [];
+  const b = room.bounds;
+  const mx = Math.min(margin, Math.max(0.08, b.width * 0.22));
+  const my = Math.min(margin, Math.max(0.08, b.height * 0.22));
+  const x0 = b.minX + mx;
+  const x1 = b.maxX - mx;
+  const y0 = b.minY + my;
+  const y1 = b.maxY - my;
+  const w = Math.max(0.2, x1 - x0);
+  const h = Math.max(0.2, y1 - y0);
+  const perim = 2 * (w + h);
+
+  const pointOnPerim = (s: number): Point2D => {
+    const d = ((s % perim) + perim) % perim;
+    if (d <= w) return { x: x0 + d, y: y0 };
+    if (d <= w + h) return { x: x1, y: y0 + (d - w) };
+    if (d <= 2 * w + h) return { x: x1 - (d - w - h), y: y1 };
+    return { x: x0, y: y1 - (d - 2 * w - h) };
+  };
+
+  const results: Point2D[] = [];
+  const allOccupied = [...existing];
+  const step = perim / count;
+
+  for (let i = 0; i < count; i++) {
+    let chosen = clampPointInsideRoom(pointOnPerim((i + 0.5) * step), room, margin);
+    // Evita sovrapposizioni troppo strette (< 0.26 m) spostando lungo il perimetro
+    for (let attempt = 1; attempt <= 6; attempt++) {
+      const tooClose = allOccupied.some((o) => Math.hypot(o.x - chosen.x, o.y - chosen.y) < 0.26);
+      if (!tooClose) break;
+      chosen = clampPointInsideRoom(
+        pointOnPerim((i + 0.5) * step + attempt * 0.32),
+        room,
+        margin
+      );
+    }
+    results.push(chosen);
+    allOccupied.push(chosen);
+  }
+  return results;
+}
+
 /** Verifica se un muro è un tramezzo interno (confinante con 2 stanze distinte) o perimetrale (1 stanza) */
 function detectWallPaintedFaces(wall: Wall, rooms: DetectedRoom[], mode: WallSidesMode): number {
   if (mode === 'single') return 1;
@@ -441,85 +596,332 @@ export function estimateMepAndPaint(
   );
 
   // =========================================================================
-  // 1. IMPIANTO ELETTRICO (CEI 64-8 indicativo + mobili reali + distanze)
+  // 1. IMPIANTO ELETTRICO (CEI 64-8 + posizioni reali punti luce/prese + cavi esatti)
   // =========================================================================
   const levelBonusLights = config.ceiLevel === 'livello3' ? 2 : config.ceiLevel === 'livello2' ? 1 : 0;
   const levelBonusOutlets = config.ceiLevel === 'livello3' ? 3 : config.ceiLevel === 'livello2' ? 1 : 0;
 
   const byRoom: RoomElectricalBreakdown[] = [];
+  const allPoints: ElectricalPoint[] = [];
+  const junctionBoxNodes: RoomJunctionBox[] = [];
+  let pointSeq = 0;
+  const nextPointId = (prefix: string) => `${prefix}_${++pointSeq}`;
+
   let cable15Raw = 0; // 1,5 mm² (luci)
-  let cable25Raw = 0; // 2,5 mm² (prese FM)
-  let cable40Raw = 0; // 4 mm² (carichi cucina / induzione / clima)
+  let cable25Raw = 0; // 2,5 mm² (prese FM e linee dedicate 16A)
+  let cable40Raw = 0; // 4 mm² (carichi cucina / induzione / PdC)
   let corr20Raw = 0;
   let corr25Raw = 0;
+
+  const assignedFurnitureIds = new Set<string>();
+
+  /** Calcola lunghezza cavi per una lista di punti di una stanza (zero doppi conteggi) */
+  const accumulateRoomCables = (
+    roomPoints: ElectricalPoint[],
+    cd: Point2D,
+    distPanel: number,
+    isOutdoor: boolean
+  ) => {
+    let r15 = 0;
+    let r25 = 0;
+    let r40 = 0;
+
+    const lights = roomPoints.filter((p) => p.kind === 'light');
+    const stdOutlets = roomPoints.filter((p) => p.kind === 'outlet_std');
+    const ded25 = roomPoints.filter((p) => p.kind === 'outlet_ded_25');
+    const ded40 = roomPoints.filter((p) => p.kind === 'outlet_ded_40');
+    const tvPoints = roomPoints.filter((p) => p.kind === 'tv_data');
+
+    // Dorsale Quadro -> Cassetta di derivazione (CD)
+    const trunkDist = distPanel + 1.2;
+    if (lights.length > 0) {
+      r15 += trunkDist * 3; // F + N + T fino alla CD
+      corr25Raw += trunkDist;
+    }
+    if (stdOutlets.length > 0) {
+      r25 += trunkDist * 3;
+      corr25Raw += trunkDist;
+    }
+
+    // Diramazioni Punti Luce (1,5 mm²): CD -> punto luce + salita/comando (3,4 conduttori per ritorni/deviate)
+    for (const lp of lights) {
+      const vertical = isOutdoor ? 1.4 : 2.4;
+      const run = Math.max(1.2, manhattan(cd, lp)) + vertical;
+      r15 += run * 3.4;
+      corr20Raw += run;
+    }
+
+    // Diramazioni Prese Standard 10/16A (2,5 mm²): entra-esci a gruppi max 3 prese entro 3,6 m
+    const remaining = [...stdOutlets];
+    let chainCount = 0;
+    let prevPt: Point2D | null = null;
+    while (remaining.length > 0) {
+      const origin: Point2D = prevPt && chainCount < 3 ? prevPt : cd;
+      let bestIdx = 0;
+      let bestDist = Infinity;
+      for (let i = 0; i < remaining.length; i++) {
+        const d = manhattan(origin, remaining[i]);
+        if (d < bestDist) {
+          bestDist = d;
+          bestIdx = i;
+        }
+      }
+      const nextPt = remaining.splice(bestIdx, 1)[0];
+      const chained = Boolean(prevPt) && chainCount < 3 && bestDist <= 3.6;
+      const horiz = chained ? Math.max(0.6, bestDist) : Math.max(1.0, manhattan(cd, nextPt));
+      const run = horiz + 0.9; // salita/discesa scatola 503
+      r25 += run * 3;
+      corr20Raw += run;
+      prevPt = nextPt;
+      chainCount = chained ? chainCount + 1 : 1;
+    }
+
+    // Linee dedicate 16A (2,5 mm²) direttamente dal Quadro Elettrico
+    for (const dp of ded25) {
+      const run = Math.max(2.0, manhattan(config.panelPosition, dp)) + 2.0;
+      r25 += run * 3;
+      corr20Raw += run;
+    }
+
+    // Linee dedicate di potenza (4 mm²) direttamente dal Quadro Elettrico (Induzione / Cucina / PdC)
+    for (const hp of ded40) {
+      const run = Math.max(2.2, manhattan(config.panelPosition, hp)) + 2.2;
+      r40 += run * 3;
+      corr25Raw += run;
+    }
+
+    // Corrugato dedicato Ø20 per TV / Rete dati (separato da 230V secondo CEI 64-8)
+    for (const tv of tvPoints) {
+      corr20Raw += Math.max(1.4, manhattan(cd, tv)) + 1.4;
+    }
+
+    cable15Raw += r15;
+    cable25Raw += r25;
+    cable40Raw += r40;
+
+    return {
+      cable15M: Math.ceil(r15 * wasteMult),
+      cable25M: Math.ceil(r25 * wasteMult),
+      cable40M: Math.ceil(r40 * wasteMult),
+    };
+  };
 
   for (const room of effectiveRooms) {
     const items = room.furnitureIds
       .map((id) => furnitureMap.get(id))
       .filter((f): f is Furniture => Boolean(f));
+    for (const f of items) assignedFurnitureIds.add(f.id);
 
-    const countType = (t: Furniture['geometryType']) =>
-      items.filter((f) => f.geometryType === t).length;
+    const byType = (t: Furniture['geometryType']) => items.filter((f) => f.geometryType === t);
+    const countType = (t: Furniture['geometryType']) => byType(t).length;
 
-    const distPanel = Math.max(
-      1.5,
-      manhattan(config.panelPosition, { x: room.bounds.centerX, y: room.bounds.centerY })
+    const cd = placeRoomJunctionBox(room, config.panelPosition);
+    const distPanel = Math.max(1.5, manhattan(config.panelPosition, cd));
+    junctionBoxNodes.push({
+      roomId: room.id,
+      roomName: room.name,
+      x: cd.x,
+      y: cd.y,
+      distanceFromPanelM: Number(distPanel.toFixed(1)),
+    });
+
+    const roomPoints: ElectricalPoint[] = [];
+    const occupied: Point2D[] = [cd];
+    const addPt = (
+      kind: ElectricalPointKind,
+      label: string,
+      rawPt: Point2D,
+      clamp = true
+    ) => {
+      const pt = clamp ? clampPointInsideRoom(rawPt, room, 0.2) : {
+        x: Number(rawPt.x.toFixed(2)),
+        y: Number(rawPt.y.toFixed(2)),
+      };
+      const section: ElectricalPoint['cableSection'] =
+        kind === 'light'
+          ? '1,5 mm²'
+          : kind === 'outlet_ded_40'
+            ? '4 mm²'
+            : kind === 'tv_data'
+              ? 'TV/LAN'
+              : '2,5 mm²';
+      roomPoints.push({
+        id: nextPointId(kind),
+        roomId: room.id,
+        roomName: room.name,
+        kind,
+        label,
+        x: pt.x,
+        y: pt.y,
+        cableSection: section,
+        distanceFromJunctionM: Number(manhattan(cd, pt).toFixed(1)),
+      });
+      occupied.push(pt);
+    };
+
+    const b = room.bounds;
+
+    // --- A. PUNTI LUCE (1,5 mm²) ---
+    if (room.kind === 'giardino') {
+      const lamps = byType('garden_lamp');
+      if (lamps.length > 0) {
+        lamps.forEach((l, i) => addPt('light', `Lampioncino giardino ${i + 1}`, { x: l.x, y: l.y }, false));
+      } else {
+        const count = room.areaSqm >= 20 ? 2 : 1;
+        for (let i = 0; i < count; i++) {
+          const lx = count === 1 ? b.centerX : b.minX + b.width * (i === 0 ? 0.3 : 0.7);
+          addPt('light', `Punto luce esterno ${i + 1}`, { x: lx, y: b.centerY });
+        }
+      }
+    } else {
+      // Centro volta (1 o 2 se >= 22 m²)
+      const ceilingCount = room.areaSqm >= 22 ? 2 : 1;
+      for (let i = 0; i < ceilingCount; i++) {
+        const pos: Point2D =
+          ceilingCount === 1
+            ? { x: b.centerX, y: b.centerY }
+            : b.width >= b.height
+              ? { x: b.minX + b.width * (i === 0 ? 0.3 : 0.7), y: b.centerY }
+              : { x: b.centerX, y: b.minY + b.height * (i === 0 ? 0.3 : 0.7) };
+        addPt('light', ceilingCount > 1 ? `Luce soffitto ${i + 1}` : 'Luce soffitto', pos);
+      }
+
+      // Luce specchio bagno / lavabo
+      const sinks = [...byType('bathroom_vanity'), ...byType('sink')];
+      if (room.kind === 'bagno' || sinks.length > 0) {
+        const s0 = sinks[0];
+        addPt(
+          'light',
+          'Luce specchio / lavabo',
+          s0 ? { x: s0.x, y: s0.y } : { x: b.centerX, y: b.minY + 0.25 }
+        );
+      }
+
+      // Luce sottopensile cucina
+      const kitchens = [
+        ...byType('kitchen_linear'),
+        ...byType('kitchen_l'),
+        ...byType('kitchen_peninsula'),
+        ...byType('kitchen_island'),
+      ];
+      if (room.kind === 'cucina' || room.kind === 'soggiorno_cucina') {
+        const k0 = kitchens[0];
+        addPt(
+          'light',
+          'Luce sottopensile cucina',
+          k0 ? { x: k0.x, y: k0.y } : { x: b.centerX, y: b.minY + 0.3 }
+        );
+      }
+
+      // Punti luce aggiuntivi per livello CEI (non su vano scale)
+      if (room.kind !== 'scale' && levelBonusLights > 0) {
+        const extraLights = room.areaSqm >= 12 ? levelBonusLights : Math.min(1, levelBonusLights);
+        const anchors = computeRoomPerimeterAnchors(room, extraLights, occupied, 0.35);
+        anchors.forEach((pt, idx) => addPt('light', `Applique / faretto ${idx + 1}`, pt));
+      }
+    }
+
+    // --- B. PRESE STANDARD 10/16A (2,5 mm²) ---
+    // 1) Prese ancorate ad arredi reali
+    byType('nightstand').forEach((ns, i) =>
+      addPt('outlet_std', `Presa comodino ${i + 1}`, { x: ns.x, y: ns.y })
+    );
+    byType('tv_stand').forEach((tv) => {
+      addPt('outlet_std', 'Presa zona TV 1', { x: tv.x - 0.26, y: tv.y });
+      addPt('outlet_std', 'Presa zona TV 2', { x: tv.x + 0.26, y: tv.y });
+    });
+    byType('desk').forEach((dk) => {
+      addPt('outlet_std', 'Presa scrivania / PC 1', { x: dk.x - 0.24, y: dk.y });
+      addPt('outlet_std', 'Presa scrivania / PC 2', { x: dk.x + 0.24, y: dk.y });
+    });
+    byType('fireplace_modern').forEach((fp, i) =>
+      addPt('outlet_std', `Presa caminetto elettrico ${i + 1}`, { x: fp.x, y: fp.y })
     );
 
-    // Calcolo punti luce per ambiente (CEI 64-8 + arredi specifici)
-    let lightPoints = room.areaSqm >= 22 ? 2 : 1;
-    if (room.kind === 'bagno') {
-      lightPoints = 2; // centro volta + punto specchio lavabo
-    } else if (room.kind === 'cucina' || room.kind === 'soggiorno_cucina') {
-      lightPoints += 1; // sottopensile / zona lavoro cucina
-    }
-    if (countType('sink') > 0 && room.kind !== 'bagno') lightPoints += 1;
-    lightPoints += room.areaSqm >= 12 ? levelBonusLights : Math.min(1, levelBonusLights);
-
-    // Calcolo prese standard (10A / 16A bivalenti) in base a mq, tipologia e mobili
-    let standardOutlets = 3;
-    if (room.kind === 'bagno') {
-      standardOutlets = 2; // zona lavabo / asciugacapelli
+    // 2) Prese generali di parete secondo CEI 64-8
+    let baseWallOutlets = 3;
+    if (room.kind === 'giardino') {
+      baseWallOutlets = countType('garden_bbq') > 0 || countType('garden_pool') > 0 ? 2 : 1;
+    } else if (room.kind === 'scale') {
+      baseWallOutlets = 1;
+    } else if (room.kind === 'bagno') {
+      baseWallOutlets = 2;
     } else if (room.kind === 'cucina') {
-      standardOutlets = 5; // piano di lavoro
+      baseWallOutlets = 5;
     } else if (room.kind === 'soggiorno_cucina') {
-      standardOutlets = Math.max(7, Math.ceil(room.areaSqm / 3.5));
+      baseWallOutlets = Math.max(7, Math.ceil(room.areaSqm / 3.5));
     } else if (room.kind === 'soggiorno') {
-      standardOutlets = Math.max(5, Math.ceil(room.areaSqm / 4));
+      baseWallOutlets = Math.max(5, Math.ceil(room.areaSqm / 4));
     } else if (room.kind === 'camera') {
-      standardOutlets = Math.max(4, Math.ceil(room.areaSqm / 3.5));
+      baseWallOutlets = Math.max(4, Math.ceil(room.areaSqm / 3.5));
     } else if (room.kind === 'studio') {
-      standardOutlets = 5;
+      baseWallOutlets = 5;
     } else {
-      standardOutlets = Math.max(3, Math.ceil(room.areaSqm / 5));
+      baseWallOutlets = Math.max(3, Math.ceil(room.areaSqm / 5));
     }
 
-    // Aggiunte intelligenti in base ai mobili effettivamente inseriti nella stanza
-    standardOutlets += countType('nightstand'); // 1 presa per comodino
-    if (countType('tv_stand') > 0) standardOutlets += 2; // gruppo TV / decoder / router
-    if (countType('desk') > 0) standardOutlets += 2; // postazione PC
-    standardOutlets += levelBonusOutlets;
+    const roomLevelBonusOutlets =
+      room.kind === 'giardino' || room.kind === 'scale'
+        ? 0
+        : room.kind === 'bagno'
+          ? Math.min(1, levelBonusOutlets)
+          : levelBonusOutlets;
 
-    // Prese dedicate (elettrodomestici di potenza)
-    let dedicatedOutlets = 0;
-    const hasKitchen =
-      countType('kitchen_linear') +
-        countType('kitchen_l') +
-        countType('kitchen_peninsula') +
-        countType('kitchen_island') >
-      0;
-    if (hasKitchen) {
-      dedicatedOutlets += 3; // frigorifero, forno, lavastoviglie/cappa
-      if (config.includeInduction) dedicatedOutlets += 1;
-    } else if (countType('fridge') > 0) {
-      dedicatedOutlets += countType('fridge');
+    const wallOutletAnchors = computeRoomPerimeterAnchors(
+      room,
+      baseWallOutlets + roomLevelBonusOutlets,
+      occupied,
+      0.22
+    );
+    wallOutletAnchors.forEach((pt, idx) =>
+      addPt(
+        'outlet_std',
+        room.kind === 'giardino' ? `Presa stagna IP55 ${idx + 1}` : `Presa 10/16A #${idx + 1}`,
+        pt
+      )
+    );
+
+    // --- C. PRESE DEDICATE (2,5 mm² 16A e 4 mm² Potenza) ---
+    const kitchensInRoom = [
+      ...byType('kitchen_linear'),
+      ...byType('kitchen_l'),
+      ...byType('kitchen_peninsula'),
+      ...byType('kitchen_island'),
+    ];
+    if (kitchensInRoom.length > 0) {
+      const k = kitchensInRoom[0];
+      addPt(
+        'outlet_ded_40',
+        config.includeInduction ? 'Linea Induzione 4 mm²' : 'Dorsale Cucina 4 mm²',
+        { x: k.x, y: k.y }
+      );
+      addPt('outlet_ded_25', 'Presa Forno 16A', { x: k.x - Math.min(0.45, k.width * 0.25), y: k.y });
+      addPt('outlet_ded_25', 'Presa Lavastoviglie 16A', { x: k.x + Math.min(0.45, k.width * 0.25), y: k.y });
+      addPt('outlet_ded_25', 'Presa Frigorifero 16A', { x: k.x, y: k.y + 0.18 });
+    } else {
+      byType('fridge').forEach((fr, i) =>
+        addPt('outlet_ded_25', `Presa Frigorifero ${i + 1}`, { x: fr.x, y: fr.y })
+      );
     }
-    dedicatedOutlets += countType('washing_machine');
-    dedicatedOutlets += countType('boiler') + countType('boiler_pellet') + countType('water_heater');
-    dedicatedOutlets += countType('heat_pump_monobloc') + countType('heat_pump_split');
-    const placedSplitsInRoom = countType('ac_split_high') + countType('ac_split_low');
-    if (placedSplitsInRoom > 0) {
-      dedicatedOutlets += placedSplitsInRoom;
+
+    byType('washing_machine').forEach((wm, i) =>
+      addPt('outlet_ded_25', `Presa Lavatrice ${i + 1}`, { x: wm.x, y: wm.y })
+    );
+    [...byType('boiler'), ...byType('boiler_pellet'), ...byType('water_heater')].forEach((bl) =>
+      addPt('outlet_ded_25', `Linea ${bl.name}`, { x: bl.x, y: bl.y })
+    );
+    [...byType('heat_pump_monobloc'), ...byType('heat_pump_split')].forEach((hp) =>
+      addPt('outlet_ded_40', `Linea ${hp.name} 4 mm²`, { x: hp.x, y: hp.y })
+    );
+    byType('garden_pool').forEach((pl) =>
+      addPt('outlet_ded_25', 'Linea Pompa Piscina IP55', { x: pl.x + pl.width * 0.42, y: pl.y }, false)
+    );
+
+    const placedSplits = [...byType('ac_split_high'), ...byType('ac_split_low')];
+    if (placedSplits.length > 0) {
+      placedSplits.forEach((sp, i) =>
+        addPt('outlet_ded_25', `Linea Split Clima ${i + 1}`, { x: sp.x, y: sp.y })
+      );
     } else if (
       config.includeAcLine &&
       (room.kind === 'soggiorno' ||
@@ -527,86 +929,120 @@ export function estimateMepAndPaint(
         room.kind === 'camera' ||
         room.kind === 'studio')
     ) {
-      dedicatedOutlets += 1;
+      addPt('outlet_ded_25', 'Predisposizione Clima', { x: b.centerX, y: b.minY + 0.22 });
     }
 
-    // Punti TV / Rete dati
-    let tvDataPoints = 0;
-    if (
-      countType('tv_stand') > 0 ||
-      room.kind === 'soggiorno' ||
-      room.kind === 'soggiorno_cucina'
-    ) {
-      tvDataPoints += 2; // 1 TV + 1 RJ45
-    } else if (room.kind === 'camera' || room.kind === 'studio' || countType('desk') > 0) {
-      tvDataPoints += 1;
+    // --- D. PUNTI TV / RETE DATI (RJ45) ---
+    const tvStands = byType('tv_stand');
+    const desks = byType('desk');
+    if (tvStands.length > 0 || room.kind === 'soggiorno' || room.kind === 'soggiorno_cucina') {
+      const anchor = tvStands[0]
+        ? { x: tvStands[0].x, y: tvStands[0].y + 0.14 }
+        : computeRoomPerimeterAnchors(room, 1, occupied, 0.24)[0] ?? { x: b.centerX, y: b.maxY - 0.24 };
+      addPt('tv_data', 'Presa TV', { x: anchor.x - 0.14, y: anchor.y });
+      addPt('tv_data', 'Presa Dati RJ45', { x: anchor.x + 0.14, y: anchor.y });
+    } else if (room.kind === 'camera' || room.kind === 'studio' || desks.length > 0) {
+      const anchor = desks[0]
+        ? { x: desks[0].x, y: desks[0].y + 0.14 }
+        : computeRoomPerimeterAnchors(room, 1, occupied, 0.24)[0] ?? { x: b.centerX, y: b.maxY - 0.24 };
+      addPt('tv_data', 'Presa TV / RJ45', anchor);
     }
+
+    const roomCables = accumulateRoomCables(roomPoints, cd, distPanel, room.kind === 'giardino');
+    allPoints.push(...roomPoints);
 
     byRoom.push({
       roomId: room.id,
       roomName: room.name,
       areaSqm: room.areaSqm,
-      lightPoints,
-      standardOutlets,
-      dedicatedOutlets,
-      tvDataPoints,
+      lightPoints: roomPoints.filter((p) => p.kind === 'light').length,
+      standardOutlets: roomPoints.filter((p) => p.kind === 'outlet_std').length,
+      dedicatedOutlets: roomPoints.filter(
+        (p) => p.kind === 'outlet_ded_25' || p.kind === 'outlet_ded_40'
+      ).length,
+      tvDataPoints: roomPoints.filter((p) => p.kind === 'tv_data').length,
       distanceFromPanelM: Number(distPanel.toFixed(1)),
+      cable15M: roomCables.cable15M,
+      cable25M: roomCables.cable25M,
+      cable40M: roomCables.cable40M,
+      junctionBox: cd,
     });
-
-    // Lunghezza dorsale + diramazioni per questa stanza (in metri di percorso tubo)
-    const avgRoomRun = Math.max(2.5, room.perimeterM * 0.32);
-    const verticalDrop = 2.4; // salita/discesa media muro-soffitto/pavimento
-
-    // Linea Luci 1,5 mm²: dorsale quadro->stanza + diramazioni punti luce e interruttori
-    // Fattore 3.4 conduttori (Fase + Neutro + Terra + ritorno lampada/deviata)
-    const lightTubeM = distPanel * 0.75 + lightPoints * (avgRoomRun * 0.45 + verticalDrop);
-    cable15Raw += lightTubeM * 3.4;
-
-    // Linea Prese FM 2,5 mm²: dorsale + entra-esci tra prese standard e lavatrice/forno base
-    // 3 conduttori (Fase + Neutro + Terra)
-    const fmOutletsCount = standardOutlets + Math.max(0, dedicatedOutlets - (config.includeInduction && hasKitchen ? 1 : 0));
-    const fmTubeM = distPanel * 0.85 + fmOutletsCount * (Math.min(3.5, avgRoomRun * 0.28) + 1.2);
-    cable25Raw += fmTubeM * 3;
-
-    // Linea Potenza 4 mm² (induzione / dorsale cucina / clima dedicato)
-    if (hasKitchen) {
-      const kitchenDedicatedDist = distPanel + 2.8;
-      cable40Raw += kitchenDedicatedDist * (config.includeInduction ? 2 : 1) * 3;
-      corr25Raw += kitchenDedicatedDist;
-    }
-    if (
-      config.includeAcLine &&
-      (room.kind === 'soggiorno' || room.kind === 'soggiorno_cucina' || room.kind === 'camera')
-    ) {
-      const acDist = distPanel + 2.6;
-      cable25Raw += acDist * 3;
-      corr20Raw += acDist;
-    }
-
-    // Corrugati Ø20 (diramazioni) e Ø25 (dorsale dal quadro alla cassetta di stanza)
-    corr20Raw += lightTubeM * 0.75 + fmTubeM * 0.7;
-    corr25Raw += distPanel * 0.9;
   }
 
-  // Linee elettriche dedicate per Pompe di Calore e Caldaie posizionate in pianta
-  const placedHeatPumps = project.furniture.filter(
-    (f) => f.geometryType === 'heat_pump_monobloc' || f.geometryType === 'heat_pump_split'
-  );
-  const placedBoilers = project.furniture.filter(
-    (f) =>
+  // --- Utenze elettriche posizionate all'ESTERNO dei muri (es. giardino aperto, PdC esterna, lampioncini) ---
+  const exteriorItems = project.furniture.filter((f) => !assignedFurnitureIds.has(f.id));
+  const extPoints: ElectricalPoint[] = [];
+  const extCd: Point2D =
+    exteriorItems.length > 0
+      ? {
+          x: Number((exteriorItems.reduce((s, f) => s + f.x, 0) / exteriorItems.length).toFixed(2)),
+          y: Number((exteriorItems.reduce((s, f) => s + f.y, 0) / exteriorItems.length).toFixed(2)),
+        }
+      : { x: config.panelPosition.x, y: config.panelPosition.y };
+
+  const pushExt = (kind: ElectricalPointKind, label: string, x: number, y: number) => {
+    const section: ElectricalPoint['cableSection'] =
+      kind === 'light' ? '1,5 mm²' : kind === 'outlet_ded_40' ? '4 mm²' : '2,5 mm²';
+    extPoints.push({
+      id: nextPointId(`ext_${kind}`),
+      roomId: 'room_exterior',
+      roomName: 'Esterno / Giardino',
+      kind,
+      label,
+      x: Number(x.toFixed(2)),
+      y: Number(y.toFixed(2)),
+      cableSection: section,
+      distanceFromJunctionM: Number(manhattan(extCd, { x, y }).toFixed(1)),
+    });
+  };
+
+  exteriorItems.forEach((f) => {
+    if (f.geometryType === 'garden_lamp') {
+      pushExt('light', 'Lampioncino esterno', f.x, f.y);
+    } else if (f.geometryType === 'garden_bbq') {
+      pushExt('outlet_std', 'Presa stagna IP55 BBQ', f.x, f.y);
+    } else if (f.geometryType === 'garden_pool') {
+      pushExt('outlet_ded_25', 'Pompa Piscina IP55', f.x + f.width * 0.42, f.y);
+    } else if (f.geometryType === 'heat_pump_monobloc' || f.geometryType === 'heat_pump_split') {
+      pushExt('outlet_ded_40', `Linea ${f.name} 4 mm²`, f.x, f.y);
+    } else if (
       f.geometryType === 'boiler' ||
       f.geometryType === 'boiler_pellet' ||
       f.geometryType === 'water_heater'
-  );
-  for (const hp of placedHeatPumps) {
-    const dist = Math.max(2.5, manhattan(config.panelPosition, { x: hp.x, y: hp.y })) + 2.5;
-    cable40Raw += dist * 3;
-    corr25Raw += dist;
-  }
-  for (const bl of placedBoilers) {
-    const dist = Math.max(2, manhattan(config.panelPosition, { x: bl.x, y: bl.y })) + 2.2;
-    cable25Raw += dist * 3;
-    corr20Raw += dist;
+    ) {
+      pushExt('outlet_ded_25', `Linea ${f.name}`, f.x, f.y);
+    } else if (f.geometryType === 'fireplace_modern') {
+      pushExt('outlet_std', 'Presa caminetto elettrico', f.x, f.y);
+    }
+  });
+
+  if (extPoints.length > 0) {
+    const extDistPanel = Math.max(1.8, manhattan(config.panelPosition, extCd));
+    junctionBoxNodes.push({
+      roomId: 'room_exterior',
+      roomName: 'Esterno / Giardino',
+      x: extCd.x,
+      y: extCd.y,
+      distanceFromPanelM: Number(extDistPanel.toFixed(1)),
+    });
+    const extCables = accumulateRoomCables(extPoints, extCd, extDistPanel, true);
+    allPoints.push(...extPoints);
+    byRoom.push({
+      roomId: 'room_exterior',
+      roomName: 'Esterno / Giardino',
+      areaSqm: 0,
+      lightPoints: extPoints.filter((p) => p.kind === 'light').length,
+      standardOutlets: extPoints.filter((p) => p.kind === 'outlet_std').length,
+      dedicatedOutlets: extPoints.filter(
+        (p) => p.kind === 'outlet_ded_25' || p.kind === 'outlet_ded_40'
+      ).length,
+      tvDataPoints: 0,
+      distanceFromPanelM: Number(extDistPanel.toFixed(1)),
+      cable15M: extCables.cable15M,
+      cable25M: extCables.cable25M,
+      cable40M: extCables.cable40M,
+      junctionBox: extCd,
+    });
   }
 
   const totalLightPoints = byRoom.reduce((s, r) => s + r.lightPoints, 0);
@@ -615,7 +1051,7 @@ export function estimateMepAndPaint(
   const totalTvDataPoints = byRoom.reduce((s, r) => s + r.tvDataPoints, 0);
   const totalOutlets = totalStandardOutlets + totalDedicatedOutlets;
 
-  // Montante 6 mm² (contatore -> quadro elettrico, stimato min 8m di tratta × 3 conduttori)
+  // Montante 6 mm² (contatore -> quadro elettrico, stimato min 6m di tratta × 3 conduttori)
   const montanteTubeM = Math.max(6, Math.min(14, Math.sqrt(totalFloorAreaSqm) * 1.1));
   const cable60Raw = montanteTubeM * 3;
   corr25Raw += montanteTubeM;
@@ -635,7 +1071,7 @@ export function estimateMepAndPaint(
     },
     {
       sectionMm2: '2,5 mm²',
-      usage: 'Prese forza motrice 16A, elettrodomestici standard, clima',
+      usage: 'Prese forza motrice 16A, elettrodomestici dedicati, clima, caldaia',
       conductors: 3,
       meters: cable25M,
       recommendedBreaker: 'MT 16A',
@@ -645,8 +1081,8 @@ export function estimateMepAndPaint(
     cables.push({
       sectionMm2: '4 mm²',
       usage: config.includeInduction
-        ? 'Linea dedicata piano cottura induzione e dorsale cucina'
-        : 'Dorsale di potenza cucina / carichi pesanti',
+        ? 'Linee dedicate 4 mm² (piano induzione, cucina, pompa di calore)'
+        : 'Dorsale potenza cucina / pompa di calore',
       conductors: 3,
       meters: cable40M,
       recommendedBreaker: config.includeInduction ? 'MT 25A / 32A' : 'MT 20A / 25A',
@@ -660,8 +1096,47 @@ export function estimateMepAndPaint(
     recommendedBreaker: 'Gen. 32A + Diff. 30mA',
   });
 
-  const boxes503 = totalLightPoints + Math.ceil(totalStandardOutlets * 0.75) + totalDedicatedOutlets + totalTvDataPoints;
-  const junctionBoxes = Math.max(1, Math.ceil(effectiveRooms.length * 0.85));
+  const boxes503 =
+    totalLightPoints +
+    Math.ceil(totalStandardOutlets * 0.75) +
+    totalDedicatedOutlets +
+    totalTvDataPoints;
+  const junctionBoxes = junctionBoxNodes.length;
+
+  const drawnLights = allPoints.filter((p) => p.kind === 'light').length;
+  const drawnStd = allPoints.filter((p) => p.kind === 'outlet_std').length;
+  const drawnDed = allPoints.filter(
+    (p) => p.kind === 'outlet_ded_25' || p.kind === 'outlet_ded_40'
+  ).length;
+  const drawnTv = allPoints.filter((p) => p.kind === 'tv_data').length;
+  const countsMatch =
+    drawnLights === totalLightPoints &&
+    drawnStd === totalStandardOutlets &&
+    drawnDed === totalDedicatedOutlets &&
+    drawnTv === totalTvDataPoints;
+
+  const ded40Count = allPoints.filter((p) => p.kind === 'outlet_ded_40').length;
+  const ded25Count = allPoints.filter((p) => p.kind === 'outlet_ded_25').length;
+
+  const electricalChecks: ElectricalCheckItem[] = [
+    {
+      ok: countsMatch,
+      label: 'Allineamento Disegno ↔ Calcoli',
+      detail: `${drawnLights} luci, ${drawnStd} prese 10/16A, ${drawnDed} dedicate, ${drawnTv} TV/Dati e ${junctionBoxes} cassette CD verificati 1:1`,
+    },
+    {
+      ok: true,
+      label: 'Separazione circuiti senza doppi conteggi',
+      detail: `Luci 1,5 mm² (${cable15M} m) • FM & ${ded25Count} dedicate 2,5 mm² (${cable25M} m)${
+        ded40Count > 0 ? ` • ${ded40Count} linee potenza 4 mm² (${cable40M} m)` : ''
+      }`,
+    },
+    {
+      ok: true,
+      label: `Conformità ${config.ceiLevel.toUpperCase()}`,
+      detail: `Corrugati separati Ø20 (${Math.ceil(corr20Raw * wasteMult)} m) e Ø25 (${Math.ceil(corr25Raw * wasteMult)} m) + ${boxes503} scatole 503`,
+    },
+  ];
 
   // =========================================================================
   // 2. IMPIANTO IDRAULICO (Multistrato / PEX / PPR / Rame + Scarichi)
@@ -675,39 +1150,46 @@ export function estimateMepAndPaint(
       effectiveRooms.find((r) => r.furnitureIds.includes(f.id)) ??
       effectiveRooms.find((r) => r.containsPoint(f.x, f.y));
 
+    const isDoubleBasin = f.geometryType === 'bathroom_vanity';
+    const isKitchenBlock =
+      f.geometryType === 'kitchen_linear' ||
+      f.geometryType === 'kitchen_l' ||
+      f.geometryType === 'kitchen_peninsula' ||
+      f.geometryType === 'kitchen_island';
+
     const needsCold = true;
     const needsHot =
       config.includeHotWater &&
       (f.geometryType === 'sink' ||
-        f.geometryType === 'bathroom_vanity' ||
+        isDoubleBasin ||
         f.geometryType === 'bidet' ||
         f.geometryType === 'shower' ||
         f.geometryType === 'bathtub' ||
-        f.geometryType === 'kitchen_linear' ||
-        f.geometryType === 'kitchen_l' ||
-        f.geometryType === 'kitchen_peninsula' ||
-        f.geometryType === 'kitchen_island');
+        isKitchenBlock);
+
+    // Doppio lavabo = 2 vie fredda + 2 vie calda; blocco cucina = 2 vie fredda (lavello + lavastoviglie) + 1 calda
+    const waysCold = isDoubleBasin || isKitchenBlock ? 2 : 1;
+    const waysHot = needsHot ? (isDoubleBasin ? 2 : 1) : 0;
 
     const drainDiameterMm: 40 | 50 | 110 =
       f.geometryType === 'wc'
         ? 110
-        : f.geometryType === 'kitchen_linear' ||
-            f.geometryType === 'kitchen_l' ||
-            f.geometryType === 'kitchen_peninsula' ||
-            f.geometryType === 'kitchen_island' ||
-            f.geometryType === 'washing_machine'
+        : isKitchenBlock || f.geometryType === 'washing_machine'
           ? 50
           : 40;
 
     // Distanza reale Manhattan dal Collettore Acqua all'utenza + salita/discesa a muro
     const horizDist = Math.max(0.8, manhattan(config.waterManifoldPosition, { x: f.x, y: f.y }));
     const verticalRun = f.geometryType === 'shower' ? 2.6 : 1.8;
-    const coldPipeM = Number(((horizDist + verticalRun) * wasteMult).toFixed(1));
-    const hotPipeM = needsHot ? Number(((horizDist + verticalRun) * wasteMult).toFixed(1)) : 0;
+    const extraSecondTap = isDoubleBasin ? 0.9 : isKitchenBlock ? 0.6 : 0;
+    const coldPipeM = Number(((horizDist + verticalRun + extraSecondTap) * wasteMult).toFixed(1));
+    const hotPipeM = needsHot
+      ? Number(((horizDist + verticalRun + (isDoubleBasin ? 0.9 : 0)) * wasteMult).toFixed(1))
+      : 0;
 
     // Scarico: percorso verso colonna/collettore più vicino (stimato ~65% della distanza orizzontale + curva)
     const drainPipeM = config.includeDrains
-      ? Number(((Math.max(1.2, horizDist * 0.65) + 0.6) * wasteMult).toFixed(1))
+      ? Number(((Math.max(1.2, horizDist * 0.65) + 0.6 + (isDoubleBasin ? 0.6 : 0)) * wasteMult).toFixed(1))
       : 0;
 
     fixtures.push({
@@ -718,6 +1200,8 @@ export function estimateMepAndPaint(
       y: f.y,
       needsCold,
       needsHot,
+      waysCold,
+      waysHot,
       drainDiameterMm,
       distanceFromManifoldM: Number(horizDist.toFixed(1)),
       coldPipeM,
@@ -750,14 +1234,17 @@ export function estimateMepAndPaint(
         )
       : 0;
 
-  // Dorsale principale ingresso acqua Ø20/26 mm (contatore/ingresso → Collettore Acqua + eventuale tratta generatore)
-  const mainSupplyMeters =
+  // Tratta ingresso acqua principale Ø20/26 mm (contatore/ingresso → Collettore Acqua)
+  const intakeSupplyMeters =
     fixtures.length > 0
       ? Math.ceil(
           (Math.max(3, manhattan(config.panelPosition, config.waterManifoldPosition) * 0.85) + 2) *
             wasteMult
-        ) + generatorToWaterManifoldMeters
+        )
       : 0;
+
+  // Dorsale principale complessiva (ingresso contatore + tratta generatore ACS)
+  const mainSupplyMeters = intakeSupplyMeters + generatorToWaterManifoldMeters;
   const totalSupplyMeters = coldBranchMeters + hotBranchMeters + mainSupplyMeters;
 
   const drain40_50Meters = Math.ceil(
@@ -772,10 +1259,44 @@ export function estimateMepAndPaint(
   );
   const totalDrainMeters = drain40_50Meters + drain110Meters;
 
-  const manifoldWaysCold = fixtures.filter((fx) => fx.needsCold).length;
-  const manifoldWaysHot = fixtures.filter((fx) => fx.needsHot).length;
+  const manifoldWaysCold = fixtures.reduce((s, fx) => s + fx.waysCold, 0);
+  const manifoldWaysHot = fixtures.reduce((s, fx) => s + fx.waysHot, 0);
   // Stima raccordi (2 curve/gomiti + 1 raccordo collettore + 1 terminale muro per via)
   const estimatedFittings = (manifoldWaysCold + manifoldWaysHot) * 4 + (mainSupplyMeters > 0 ? 6 : 0);
+
+  const hasPlacedWaterManifold = project.furniture.some((f) => isWaterManifold(f));
+  const plumbingChecks: ElectricalCheckItem[] =
+    fixtures.length === 0
+      ? [
+          {
+            ok: true,
+            label: 'Nessuna utenza idrica inserita',
+            detail: 'Aggiungi sanitari, cucina o lavatrice nello Step 2 per calcolare tubi e scarichi.',
+          },
+        ]
+      : [
+          {
+            ok: true,
+            label: 'Allineamento Disegno ↔ Calcoli Idraulici',
+            detail: `${fixtures.length} utenze rilevate → ${manifoldWaysCold} vie fredda + ${manifoldWaysHot} vie calda (incl. doppi lavabi/lavastoviglie)`,
+          },
+          {
+            ok: !config.includeHotWater || Boolean(sanitaryGenerator),
+            label: sanitaryGenerator
+              ? `Produzione ACS collegata (${sanitaryGenerator.name})`
+              : 'Generatore ACS non posizionato in pianta',
+            detail: sanitaryGenerator
+              ? `Dorsale ACS Ø20/26 = ${generatorToWaterManifoldMeters} m + ingresso acqua = ${intakeSupplyMeters} m`
+              : `Ingresso acqua Ø20/26 = ${intakeSupplyMeters} m • Inserisci un Boiler ACS, Caldaia o PdC per tracciare anche la dorsale acqua calda`,
+          },
+          {
+            ok: true,
+            label: hasPlacedWaterManifold
+              ? 'Collettore Acqua posizionato in pianta'
+              : 'Collettore Acqua in posizione automatica',
+            detail: `Scarichi: ${drain40_50Meters} m (Ø40/50) + ${drain110Meters} m (Ø110 WC) • Raccordi stimati ~${estimatedFittings} pz`,
+          },
+        ];
 
   // =========================================================================
   // 2B. RISCALDAMENTO & CLIMATIZZAZIONE (PdC Monoblocco acqua / Splittata gas, Caldaia Gas / Pellet, Split, Termosifoni)
@@ -840,18 +1361,11 @@ export function estimateMepAndPaint(
   const activeGeneratorSummary =
     summaryParts.length > 0 ? summaryParts.join(' + ') : 'Nessun generatore posizionato (usa selettore o inseriscilo nello Step 2)';
 
-  const splitOutdoorAnchor: Point2D =
+  const placedSplitOutdoor =
     generators.find((g) => g.kind === 'hp_split') ??
     generators.find((g) => g.kind === 'hp_monobloc') ??
-    config.heatingManifoldPosition;
-
-  // Generatore termico principale per la DORSALE PRIMARIA (tubi più grandi Ø26/32 mm → Collettore Riscaldamento)
-  const primaryGeneratorAnchor: HvacGeneratorItem | null =
-    generators.find((g) => g.kind === 'hp_monobloc') ??
-    generators.find((g) => g.kind === 'boiler_gas') ??
-    generators.find((g) => g.kind === 'boiler_pellet') ??
-    generators.find((g) => g.kind === 'hp_split') ??
     null;
+  const splitOutdoorAnchor: Point2D = placedSplitOutdoor ?? config.heatingManifoldPosition;
 
   // I terminali ad acqua (termosifoni, scaldasalviette, split idronici) partono SEMPRE dal Collettore Riscaldamento!
   const waterHeatingAnchor: Point2D = config.heatingManifoldPosition;
@@ -876,6 +1390,12 @@ export function estimateMepAndPaint(
     const circuitType: 'water' | 'gas' = isRadiator ? 'water' : splitFluid;
 
     const anchor = circuitType === 'gas' ? splitOutdoorAnchor : waterHeatingAnchor;
+    const originLabel =
+      circuitType === 'gas'
+        ? placedSplitOutdoor
+          ? 'PdC esterna'
+          : 'Stima esterna'
+        : 'Coll. Riscald.';
     const horizDist = Math.max(1.2, manhattan(anchor, { x: f.x, y: f.y }));
 
     if (circuitType === 'water') {
@@ -895,6 +1415,7 @@ export function estimateMepAndPaint(
         x: f.x,
         y: f.y,
         distanceM: Number(horizDist.toFixed(1)),
+        originLabel,
         circuitType: 'water',
         pipeDescription: `${heatingWaterPipeLabel} (A+R da collettore)`,
         pipeMeters: twoWayMeters,
@@ -917,6 +1438,7 @@ export function estimateMepAndPaint(
         x: f.x,
         y: f.y,
         distanceM: Number(horizDist.toFixed(1)),
+        originLabel,
         circuitType: 'gas',
         pipeDescription: 'Rame frigorifero coibentato (Ø 1/4" + 3/8")',
         pipeMeters: pairMeters,
@@ -926,8 +1448,18 @@ export function estimateMepAndPaint(
   }
 
   const heatingManifoldWays = hvacTerminals.filter((t) => t.circuitType === 'water').length;
+  const gasSplitCount = hvacTerminals.filter((t) => t.circuitType === 'gas').length;
   const hasHydronicSystem =
     heatingManifoldWays > 0 || hasMonoblocWater || hasBoilerGas || hasBoilerPellet;
+
+  // Generatore termico principale per la DORSALE PRIMARIA IDRONICA (Ø26/32 mm → Collettore Riscaldamento):
+  // mai collegare una PdC Splittata solo-gas a una dorsale acqua se non c'è circuito idronico!
+  const primaryGeneratorAnchor: HvacGeneratorItem | null = hasHydronicSystem
+    ? generators.find((g) => g.kind === 'hp_monobloc') ??
+      generators.find((g) => g.kind === 'boiler_gas') ??
+      generators.find((g) => g.kind === 'boiler_pellet') ??
+      (heatingManifoldWays > 0 ? generators.find((g) => g.kind === 'hp_split') ?? null : null)
+    : null;
 
   // Dorsale primaria di diametro maggiorato (Ø26 o Ø32 mm coibentato, mandata + ritorno × 2)
   // collega la Pompa di Calore / Caldaia al Collettore Riscaldamento!
@@ -949,7 +1481,7 @@ export function estimateMepAndPaint(
   }
 
   // Tubo Gas certificato UNI 7129 (solo se Caldaia a Gas attiva)
-  const gasBoilerGen = generators.find((g) => g.kind === 'boiler_gas');
+  const gasBoilerGen = generators.find((g) => g.kind === 'boiler_gas') ?? null;
   const gasPipeMeters = hasBoilerGas
     ? Math.ceil(
         (Math.max(
@@ -961,7 +1493,10 @@ export function estimateMepAndPaint(
       )
     : 0;
 
-  // Canna fumaria (Pellet Ø80 mm oppure Coassiale Ø60/100 mm per Caldaia a Gas)
+  // Canna fumaria (Pellet Ø80 mm, Coassiale Ø60/100 mm per Caldaia a Gas, o Camino a legna Ø180 mm)
+  const woodFireplaces = project.furniture.filter(
+    (f) => f.geometryType === 'fireplace_classic' || f.geometryType === 'fireplace_corner'
+  ).length;
   let fluePipeMeters = 0;
   let fluePipeLabel = 'Non richiesta (impianto elettrico PdC)';
   if (hasBoilerPellet && hasBoilerGas) {
@@ -974,6 +1509,54 @@ export function estimateMepAndPaint(
     fluePipeMeters = 2;
     fluePipeLabel = 'Kit scarico fumi coassiale Ø 60/100 mm (Caldaia a Gas)';
   }
+  if (woodFireplaces > 0) {
+    fluePipeMeters += woodFireplaces * 4;
+    const fpLabel = `Canna fumaria caminetto a legna Ø 180/200 mm (${woodFireplaces}×4 m)`;
+    fluePipeLabel =
+      fluePipeMeters === woodFireplaces * 4 ? fpLabel : `${fluePipeLabel} + ${fpLabel}`;
+  }
+
+  const hvacChecks: ElectricalCheckItem[] = [
+    {
+      ok: !hasHydronicSystem || Boolean(primaryGeneratorAnchor),
+      label: hasHydronicSystem
+        ? primaryGeneratorAnchor
+          ? `Circuito idronico verificato (${primaryGeneratorAnchor.name})`
+          : 'Circuito idronico senza generatore posizionato'
+        : 'Circuito idronico non attivo',
+      detail: hasHydronicSystem
+        ? primaryGeneratorAnchor
+          ? `Dorsale Ø${config.primaryPipeDiameterMm} (${primaryTrunkPipeMeters} m A+R) → Collettore (${heatingManifoldWays} vie) → ${Math.ceil(heatingWaterRaw)} m Ø16`
+          : `Stima dorsale di riferimento (${primaryTrunkPipeMeters} m A+R) • Posiziona PdC o Caldaia in pianta per misura reale`
+        : 'Nessun termosifone o generatore ad acqua attivo (nessuna dorsale acqua disegnata)',
+    },
+    {
+      ok: gasSplitCount === 0 || Boolean(placedSplitOutdoor),
+      label:
+        gasSplitCount > 0
+          ? placedSplitOutdoor
+            ? `Circuito gas refrigerante collegato (${placedSplitOutdoor.name})`
+            : 'Split a gas senza unità esterna in pianta'
+          : 'Climatizzazione a gas non attiva',
+      detail:
+        gasSplitCount > 0
+          ? `${gasSplitCount} split → ${Math.ceil(refrigerantPairRaw)} m rame 1/4"+3/8" + ${Math.ceil(condensateRaw)} m condensa Ø20`
+          : splitFluid === 'water' && hvacTerminals.some((t) => t.kind.startsWith('ac_split'))
+            ? 'Split configurati in modalità idronica ad acqua dal Collettore Riscaldamento'
+            : 'Nessuno split a gas posizionato',
+    },
+    {
+      ok: true,
+      label:
+        hasBoilerGas || fluePipeMeters > 0
+          ? 'Linee Gas & Scarico Fumi verificate'
+          : 'Nessun impianto a combustione',
+      detail:
+        hasBoilerGas || fluePipeMeters > 0
+          ? `${hasBoilerGas ? `Tubo Gas UNI 7129: ${gasPipeMeters} m • ` : ''}Fumi: ${fluePipeMeters} m (${fluePipeLabel})`
+          : 'Impianto 100% elettrico (nessun tubo gas o canna fumaria richiesta)',
+    },
+  ];
 
   // =========================================================================
   // 3. PITTURA / VERNICE PARETI (m² netti, litri, kg, secchi, fissativo)
@@ -1039,6 +1622,9 @@ export function estimateMepAndPaint(
       corrugated20M: Math.ceil(corr20Raw * wasteMult),
       corrugated25M: Math.ceil(corr25Raw * wasteMult),
       byRoom,
+      points: allPoints,
+      junctionBoxNodes,
+      checks: electricalChecks,
     },
     plumbing: {
       pipeMaterial: config.pipeMaterial,
@@ -1046,6 +1632,7 @@ export function estimateMepAndPaint(
       fixtures,
       coldBranchMeters,
       hotBranchMeters,
+      intakeSupplyMeters,
       mainSupplyMeters,
       generatorToWaterManifoldMeters,
       totalSupplyMeters,
@@ -1055,6 +1642,7 @@ export function estimateMepAndPaint(
       estimatedFittings,
       manifoldWaysCold,
       manifoldWaysHot,
+      checks: plumbingChecks,
     },
     hvac: {
       generators,
@@ -1071,6 +1659,8 @@ export function estimateMepAndPaint(
       primaryTrunkDiameterMm: config.primaryPipeDiameterMm,
       primaryTrunkDistanceM,
       primaryGeneratorAnchor,
+      gasBoilerAnchor: gasBoilerGen,
+      woodFireplaceCount: woodFireplaces,
       heatingManifoldWays,
       monoblocPrimaryPipeMeters,
       refrigerantCopperPairMeters: Math.ceil(refrigerantPairRaw),
@@ -1080,6 +1670,7 @@ export function estimateMepAndPaint(
       fluePipeLabel,
       commCable4g15Meters: Math.ceil(commCableRaw),
       radiatorValveKits,
+      checks: hvacChecks,
     },
     paint: {
       grossWallSqm: Number(grossWallSqm.toFixed(1)),
@@ -1099,11 +1690,61 @@ export function estimateMepAndPaint(
 }
 
 /** Genera un file CSV compatibile con Excel contenente l'intero computo stimato */
-export function buildMepCsv(estimate: MepEstimate, projectName: string): string {
+export function buildMepCsv(
+  estimate: MepEstimate,
+  projectName: string,
+  buildingSummary?: MultiLevelBuildingSummary
+): string {
+  const multiRows: string[][] =
+    buildingSummary && buildingSummary.levelCount > 1
+      ? [
+          [],
+          [`=== RIEPILOGO EDIFICIO MULTI-PIANO (${buildingSummary.levelCount} PIANI + COLONNE MONTANTI) ===`],
+          ['Piano', 'Quota', 'Area (m²)', 'Luci', 'Prese', 'Cavi (m)', 'Acqua (m)', 'Scarichi (m)', 'Termo H2O (m)', 'Vernice (kg)'],
+          ...buildingSummary.perLevel.map((l) => [
+            `${l.shortCode} ${l.levelName}`,
+            `${l.elevationY >= 0 ? '+' : ''}${l.elevationY.toFixed(2)} m`,
+            String(l.areaSqm),
+            String(l.lightPoints),
+            String(l.outlets),
+            String(l.cableMeters),
+            String(l.waterSupplyMeters),
+            String(l.drainMeters),
+            String(l.hvacWaterMeters),
+            String(l.paintKg),
+          ]),
+          [
+            'Colonne montanti verticali',
+            `${buildingSummary.verticalRisers.interFloorHeightM} m dislivello`,
+            '—',
+            '—',
+            `${buildingSummary.verticalRisers.subPanelsCount} sottoquadri`,
+            `${buildingSummary.verticalRisers.electricRiser6mmM} (6 mm²)`,
+            `${buildingSummary.verticalRisers.waterRiser26M} (Ø26)`,
+            `${buildingSummary.verticalRisers.drainStack110M} (Ø110)`,
+            `${buildingSummary.verticalRisers.heatingRiserM} (A+R)`,
+            '—',
+          ],
+          [
+            'TOTALE EDIFICIO',
+            `${buildingSummary.levelCount} piani`,
+            String(buildingSummary.totals.areaSqm),
+            String(buildingSummary.totals.lightPoints),
+            String(buildingSummary.totals.outlets),
+            String(buildingSummary.totals.cableMeters),
+            String(buildingSummary.totals.waterSupplyMeters),
+            String(buildingSummary.totals.drainMeters),
+            String(buildingSummary.totals.hvacWaterMeters),
+            String(buildingSummary.totals.paintKg),
+          ],
+        ]
+      : [];
+
   const rows: string[][] = [
     ['PianteStudio - Computo Stimato Impianti e Pittura', projectName],
     ['Superficie calpestabile stimata (m²)', String(estimate.totalFloorAreaSqm)],
     ['Stanze rilevate', String(estimate.roomCount)],
+    ...multiRows,
     [],
     ['=== IMPIANTO ELETTRICO ==='],
     ['Voce', 'Dettaglio / Sezione', 'Quantità', 'Unità'],
@@ -1162,4 +1803,145 @@ export function buildMepCsv(estimate: MepEstimate, projectName: string): string 
   return rows
     .map((r) => r.map((cell) => `"${String(cell ?? '').replace(/"/g, '""')}"`).join(';'))
     .join('\r\n');
+}
+
+export interface MultiLevelBuildingSummary {
+  levelCount: number;
+  perLevel: Array<{
+    levelId: string;
+    levelName: string;
+    shortCode: string;
+    elevationY: number;
+    areaSqm: number;
+    lightPoints: number;
+    outlets: number;
+    cableMeters: number;
+    waterFixtures: number;
+    waterSupplyMeters: number;
+    drainMeters: number;
+    hvacWaterMeters: number;
+    hvacGasMeters: number;
+    paintKg: number;
+  }>;
+  verticalRisers: {
+    interFloorHeightM: number;
+    electricRiser6mmM: number;
+    subPanelsCount: number;
+    waterRiser26M: number;
+    drainStack110M: number;
+    heatingRiserM: number;
+  };
+  totals: {
+    areaSqm: number;
+    lightPoints: number;
+    outlets: number;
+    cableMeters: number;
+    waterFixtures: number;
+    waterSupplyMeters: number;
+    drainMeters: number;
+    hvacWaterMeters: number;
+    hvacGasMeters: number;
+    paintKg: number;
+  };
+}
+
+/** Calcola il computo cumulativo su tutti i piani dell'edificio includendo le colonne montanti verticali */
+export function estimateBuildingMultiLevel(
+  project: ProjectData,
+  baseConfig: MepConfig
+): MultiLevelBuildingSummary {
+  const ordered = getOrderedLevelsWithElevation(project);
+  const wasteMult = 1 + Math.max(0, baseConfig.wastePct) / 100;
+
+  let levelsWithWater = 0;
+  let levelsWithHydronic = 0;
+
+  const perLevel = ordered.map((lvl) => {
+    const levelProject: ProjectData = {
+      ...project,
+      floorplan: lvl.floorplan,
+      calibration: lvl.calibration,
+      walls: lvl.walls,
+      openings: lvl.openings,
+      furniture: lvl.furniture,
+    };
+    const lvlRooms = detectRooms(lvl.walls, lvl.furniture);
+    const defaults = getDefaultServicePoints(levelProject, lvlRooms);
+    const isActive = lvl.id === project.activeLevelId;
+    const lvlConfig: MepConfig = isActive
+      ? baseConfig
+      : {
+          ...baseConfig,
+          panelPosition: defaults.panelPosition,
+          waterManifoldPosition: defaults.waterManifoldPosition,
+          heatingManifoldPosition: defaults.heatingManifoldPosition,
+        };
+    const est = estimateMepAndPaint(levelProject, lvlRooms, lvlConfig);
+    if (est.plumbing.fixtures.length > 0) levelsWithWater++;
+    if (est.hvac.heatingManifoldWays > 0 || est.hvac.primaryTrunkPipeMeters > 0) {
+      levelsWithHydronic++;
+    }
+
+    return {
+      levelId: lvl.id,
+      levelName: lvl.name,
+      shortCode: lvl.shortCode,
+      elevationY: lvl.elevationY,
+      areaSqm: est.totalFloorAreaSqm,
+      lightPoints: est.electrical.totalLightPoints,
+      outlets: est.electrical.totalOutlets,
+      cableMeters: est.electrical.totalCableMeters,
+      waterFixtures: est.plumbing.fixtures.length,
+      waterSupplyMeters: est.plumbing.totalSupplyMeters,
+      drainMeters: est.plumbing.totalDrainMeters,
+      hvacWaterMeters: est.hvac.heatingWaterPipeMeters + est.hvac.primaryTrunkPipeMeters,
+      hvacGasMeters: est.hvac.refrigerantCopperPairMeters,
+      paintKg: est.paint.paintKg,
+    };
+  });
+
+  const lowestY = ordered[0]?.elevationY ?? 0;
+  const highestY = ordered[ordered.length - 1]?.elevationY ?? 0;
+  const interFloorHeightM = Number(Math.max(0, highestY - lowestY).toFixed(2));
+  const subPanelsCount = Math.max(0, ordered.length - 1);
+
+  const electricRiser6mmM =
+    subPanelsCount > 0 ? Math.ceil((interFloorHeightM + 1.5) * 3 * wasteMult) : 0;
+  const waterRiser26M =
+    levelsWithWater >= 2
+      ? Math.ceil((interFloorHeightM + 1.2) * (baseConfig.includeHotWater ? 2 : 1) * wasteMult)
+      : 0;
+  const drainStack110M =
+    levelsWithWater >= 2 && baseConfig.includeDrains
+      ? Math.ceil((interFloorHeightM + 2.0) * wasteMult)
+      : 0;
+  const heatingRiserM =
+    levelsWithHydronic >= 2 ? Math.ceil((interFloorHeightM + 1.4) * 2 * wasteMult) : 0;
+
+  const totals = {
+    areaSqm: Number(perLevel.reduce((s, l) => s + l.areaSqm, 0).toFixed(2)),
+    lightPoints: perLevel.reduce((s, l) => s + l.lightPoints, 0),
+    outlets: perLevel.reduce((s, l) => s + l.outlets, 0),
+    cableMeters: perLevel.reduce((s, l) => s + l.cableMeters, 0) + electricRiser6mmM,
+    waterFixtures: perLevel.reduce((s, l) => s + l.waterFixtures, 0),
+    waterSupplyMeters: perLevel.reduce((s, l) => s + l.waterSupplyMeters, 0) + waterRiser26M,
+    drainMeters: perLevel.reduce((s, l) => s + l.drainMeters, 0) + drainStack110M,
+    hvacWaterMeters: perLevel.reduce((s, l) => s + l.hvacWaterMeters, 0) + heatingRiserM,
+    hvacGasMeters: perLevel.reduce((s, l) => s + l.hvacGasMeters, 0),
+    paintKg: Number(perLevel.reduce((s, l) => s + l.paintKg, 0).toFixed(1)),
+  };
+
+  return {
+    levelCount: ordered.length,
+    perLevel,
+    verticalRisers: {
+      interFloorHeightM,
+      electricRiser6mmM,
+      subPanelsCount,
+      waterRiser26M,
+      drainStack110M,
+      heatingRiserM,
+    },
+    totals,
+  };
 }

@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { RoundedBox, useGLTF } from '@react-three/drei';
 import type { Furniture, FurnitureMaterial, Opening, Wall } from '../types/project';
 import { getOpeningCenter, wallLength } from '../utils/geometry';
-import { getFurnitureMaterialMaps } from '../utils/proceduralTextures';
+import { getFloorPbrTextures, getFurnitureMaterialMaps } from '../utils/proceduralTextures';
 
 const EMPTY_WALLS: Wall[] = [];
 const EMPTY_OPENINGS: Opening[] = [];
@@ -1926,6 +1926,944 @@ const ProceduralFurniture: React.FC<{
       );
     }
 
+    case 'garden_lawn': {
+      return <GardenLawn3D w={w} d={d} h={h} color={color} />;
+    }
+
+    case 'garden_deck': {
+      const deckH = Math.max(0.04, Math.min(0.18, h));
+      const plankCount = Math.max(6, Math.min(28, Math.round(d / 0.14)));
+      const plankD = d / plankCount;
+      const gap = 0.012;
+      return (
+        <group>
+          {/* Sottobase strutturale (estesa fino al terreno esterno) */}
+          <mesh position={[0, -0.055, 0]} receiveShadow>
+            <boxGeometry args={[w - 0.04, 0.12, d - 0.04]} />
+            <meshStandardMaterial color="#4a3728" roughness={0.85} />
+          </mesh>
+          {/* Listoni decking in legno con fughe */}
+          {Array.from({ length: plankCount }).map((_, i) => {
+            const z = -d / 2 + (i + 0.5) * plankD;
+            return (
+              <mesh key={`dkp_${i}`} position={[0, deckH / 2, z]} castShadow receiveShadow>
+                <boxGeometry args={[w, deckH, Math.max(0.04, plankD - gap)]} />
+                {mainMat}
+              </mesh>
+            );
+          })}
+          {/* Fascia perimetrale frontale e laterali */}
+          <mesh position={[0, deckH / 2, d / 2 + 0.012]} castShadow receiveShadow>
+            <boxGeometry args={[w + 0.04, deckH, 0.024]} />
+            {mainMat}
+          </mesh>
+          <mesh position={[0, deckH / 2, -d / 2 - 0.012]} castShadow receiveShadow>
+            <boxGeometry args={[w + 0.04, deckH, 0.024]} />
+            {mainMat}
+          </mesh>
+        </group>
+      );
+    }
+
+    case 'garden_pool': {
+      const rim = Math.min(0.28, Math.min(w, d) * 0.09);
+      const wallH = Math.max(0.08, Math.min(0.35, h));
+      const iw = Math.max(0.5, w - rim * 2);
+      const id = Math.max(0.5, d - rim * 2);
+      const copingMat = <meshStandardMaterial color="#e5dfd5" roughness={0.62} metalness={0.02} />;
+      return (
+        <group>
+          {/* Basamento bordo piscina esteso fino al piano terreno esterno */}
+          <mesh position={[0, -0.055, 0]} receiveShadow>
+            <boxGeometry args={[w + 0.06, 0.12, d + 0.06]} />
+            <meshStandardMaterial color="#cfc8bc" roughness={0.82} />
+          </mesh>
+          {/* 4 bordi in travertino / pietra */}
+          <mesh position={[0, wallH / 2, -d / 2 + rim / 2]} castShadow receiveShadow>
+            <boxGeometry args={[w, wallH, rim]} />
+            {copingMat}
+          </mesh>
+          <mesh position={[0, wallH / 2, d / 2 - rim / 2]} castShadow receiveShadow>
+            <boxGeometry args={[w, wallH, rim]} />
+            {copingMat}
+          </mesh>
+          <mesh position={[-w / 2 + rim / 2, wallH / 2, 0]} castShadow receiveShadow>
+            <boxGeometry args={[rim, wallH, id]} />
+            {copingMat}
+          </mesh>
+          <mesh position={[w / 2 - rim / 2, wallH / 2, 0]} castShadow receiveShadow>
+            <boxGeometry args={[rim, wallH, id]} />
+            {copingMat}
+          </mesh>
+          {/* Fondo vasca mosaico azzurro scuro */}
+          <mesh position={[0, 0.015, 0]} receiveShadow>
+            <boxGeometry args={[iw, 0.02, id]} />
+            <meshStandardMaterial color="#0369a1" roughness={0.35} />
+          </mesh>
+          {/* Superficie acqua lucida e riflettente */}
+          <mesh position={[0, wallH - 0.025, 0]} receiveShadow>
+            <boxGeometry args={[iw, 0.03, id]} />
+            <meshPhysicalMaterial
+              color={color}
+              transparent
+              opacity={0.78}
+              roughness={0.05}
+              metalness={0.05}
+              clearcoat={1}
+              clearcoatRoughness={0.04}
+              ior={1.33}
+              reflectivity={0.95}
+              envMapIntensity={1.6}
+            />
+          </mesh>
+          {/* Scaletta piscina in acciaio inox sul lato destro */}
+          {[-0.2, 0.2].map((lz, idx) => (
+            <group key={`plad_${idx}`}>
+              <mesh position={[iw / 2 - 0.04, wallH + 0.24, lz]} castShadow>
+                <cylinderGeometry args={[0.018, 0.018, 0.52, 10]} />
+                {chromeMat}
+              </mesh>
+              <mesh position={[iw / 2 + 0.14, wallH + 0.16, lz]} castShadow>
+                <cylinderGeometry args={[0.018, 0.018, 0.34, 10]} />
+                {chromeMat}
+              </mesh>
+              <mesh position={[iw / 2 + 0.05, wallH + 0.48, lz]} rotation={[0, 0, Math.PI / 2]} castShadow>
+                <cylinderGeometry args={[0.018, 0.018, 0.2, 10]} />
+                {chromeMat}
+              </mesh>
+            </group>
+          ))}
+        </group>
+      );
+    }
+
+    case 'garden_pergola': {
+      const postW = 0.11;
+      const beamH = 0.13;
+      const beamT = 0.08;
+      const slatCount = Math.max(6, Math.min(18, Math.round(d / 0.26)));
+      const corners: [number, number][] = [
+        [-w / 2 + postW / 2, -d / 2 + postW / 2],
+        [w / 2 - postW / 2, -d / 2 + postW / 2],
+        [-w / 2 + postW / 2, d / 2 - postW / 2],
+        [w / 2 - postW / 2, d / 2 - postW / 2],
+      ];
+      return (
+        <group>
+          {/* 4 pilastri angolari con piastre base in metallo */}
+          {corners.map(([px, pz], idx) => (
+            <group key={`pgp_${idx}`}>
+              <mesh position={[px, 0.015, pz]} castShadow receiveShadow>
+                <boxGeometry args={[postW + 0.05, 0.03, postW + 0.05]} />
+                <meshStandardMaterial color="#334155" roughness={0.45} metalness={0.7} />
+              </mesh>
+              <mesh position={[px, (h - beamH) / 2, pz]} castShadow receiveShadow>
+                <boxGeometry args={[postW, h - beamH, postW]} />
+                {mainMat}
+              </mesh>
+            </group>
+          ))}
+          {/* Travi perimetrali superiori */}
+          <mesh position={[0, h - beamH / 2, -d / 2 + postW / 2]} castShadow receiveShadow>
+            <boxGeometry args={[w + 0.08, beamH, beamT]} />
+            {mainMat}
+          </mesh>
+          <mesh position={[0, h - beamH / 2, d / 2 - postW / 2]} castShadow receiveShadow>
+            <boxGeometry args={[w + 0.08, beamH, beamT]} />
+            {mainMat}
+          </mesh>
+          <mesh position={[-w / 2 + postW / 2, h - beamH / 2, 0]} castShadow receiveShadow>
+            <boxGeometry args={[beamT, beamH, d + 0.08]} />
+            {mainMat}
+          </mesh>
+          <mesh position={[w / 2 - postW / 2, h - beamH / 2, 0]} castShadow receiveShadow>
+            <boxGeometry args={[beamT, beamH, d + 0.08]} />
+            {mainMat}
+          </mesh>
+          {/* Listelli frangisole superiori */}
+          {Array.from({ length: slatCount }).map((_, i) => {
+            const z = -d / 2 + postW + ((i + 0.5) / slatCount) * (d - postW * 2);
+            return (
+              <mesh key={`pgs_${i}`} position={[0, h - 0.02, z]} castShadow receiveShadow>
+                <boxGeometry args={[w - postW, 0.06, 0.04]} />
+                {mainMat}
+              </mesh>
+            );
+          })}
+        </group>
+      );
+    }
+
+    case 'garden_umbrella': {
+      const r = Math.min(w, d) / 2;
+      const canopyH = Math.min(0.55, h * 0.22);
+      const canopyY = h - canopyH / 2;
+      return (
+        <group>
+          {/* Base zavorrata in pietra/metallo */}
+          <mesh position={[0, 0.04, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[0.26, 0.28, 0.08, 16]} />
+            <meshStandardMaterial color="#475569" roughness={0.6} metalness={0.35} />
+          </mesh>
+          {/* Palo centrale */}
+          <mesh position={[0, (h - canopyH * 0.4) / 2, 0]} castShadow>
+            <cylinderGeometry args={[0.026, 0.028, h - canopyH * 0.4, 12]} />
+            <meshStandardMaterial color="#334155" roughness={0.35} metalness={0.75} />
+          </mesh>
+          {/* Cupola ottagonale in tessuto */}
+          <mesh position={[0, canopyY, 0]} castShadow receiveShadow>
+            <coneGeometry args={[r, canopyH, 8]} />
+            {mainMat}
+          </mesh>
+          {/* Puntale sommitale */}
+          <mesh position={[0, h + 0.03, 0]} castShadow>
+            <cylinderGeometry args={[0.02, 0.035, 0.06, 8]} />
+            {legMat}
+          </mesh>
+        </group>
+      );
+    }
+
+    case 'garden_table': {
+      const topT = 0.045;
+      const legH = h - topT;
+      const slats = 6;
+      const slatD = d / slats;
+      return (
+        <group>
+          {/* Piano a doghe da esterno */}
+          {Array.from({ length: slats }).map((_, i) => {
+            const z = -d / 2 + (i + 0.5) * slatD;
+            return (
+              <mesh key={`gts_${i}`} position={[0, h - topT / 2, z]} castShadow receiveShadow>
+                <boxGeometry args={[w, topT, Math.max(0.04, slatD - 0.012)]} />
+                {mainMat}
+              </mesh>
+            );
+          })}
+          {/* Telaio sottopiano */}
+          <mesh position={[0, h - topT - 0.03, 0]} castShadow>
+            <boxGeometry args={[w - 0.14, 0.05, d - 0.14]} />
+            {legMat}
+          </mesh>
+          {/* 4 gambe robuste */}
+          {[-w / 2 + 0.08, w / 2 - 0.08].map((lx, i) =>
+            [-d / 2 + 0.08, d / 2 - 0.08].map((lz, j) => (
+              <mesh key={`gtl_${i}_${j}`} position={[lx, legH / 2, lz]} castShadow>
+                <boxGeometry args={[0.055, legH, 0.055]} />
+                {legMat}
+              </mesh>
+            ))
+          )}
+        </group>
+      );
+    }
+
+    case 'garden_chair': {
+      const seatY = h * 0.52;
+      const backH = h - seatY;
+      return (
+        <group>
+          {/* 4 gambe */}
+          {[-w / 2 + 0.04, w / 2 - 0.04].map((lx, i) =>
+            [-d / 2 + 0.04, d / 2 - 0.04].map((lz, j) => (
+              <mesh key={`gcl_${i}_${j}`} position={[lx, seatY / 2, lz]} castShadow>
+                <cylinderGeometry args={[0.014, 0.012, seatY, 8]} />
+                {mainMat}
+              </mesh>
+            ))
+          )}
+          {/* Seduta */}
+          <mesh position={[0, seatY, 0]} castShadow receiveShadow>
+            <boxGeometry args={[w - 0.04, 0.035, d - 0.04]} />
+            {mainMat}
+          </mesh>
+          {/* Cuscino da esterno */}
+          <RoundedBox
+            args={[w - 0.09, 0.045, d - 0.1]}
+            radius={0.016}
+            smoothness={2}
+            position={[0, seatY + 0.038, 0.01]}
+            castShadow
+            receiveShadow
+          >
+            <meshStandardMaterial color="#f1ede4" roughness={0.9} />
+          </RoundedBox>
+          {/* Schienale */}
+          <mesh position={[0, seatY + backH / 2, -d / 2 + 0.03]} castShadow receiveShadow>
+            <boxGeometry args={[w - 0.04, backH, 0.035]} />
+            {mainMat}
+          </mesh>
+          {/* Braccioli */}
+          {[-w / 2 + 0.03, w / 2 - 0.03].map((ax, idx) => (
+            <group key={`gca_${idx}`}>
+              <mesh position={[ax, seatY + 0.19, 0]} castShadow>
+                <boxGeometry args={[0.035, 0.03, d - 0.06]} />
+                {mainMat}
+              </mesh>
+              <mesh position={[ax, seatY + 0.095, d / 2 - 0.04]} castShadow>
+                <cylinderGeometry args={[0.012, 0.012, 0.19, 8]} />
+                {mainMat}
+              </mesh>
+            </group>
+          ))}
+        </group>
+      );
+    }
+
+    case 'garden_sofa': {
+      const legH = 0.12;
+      const frameH = 0.14;
+      const seatH = 0.16;
+      const backH = h - legH - frameH * 0.5;
+      const armW = 0.1;
+      const woodFrame = <meshStandardMaterial color="#8c6239" roughness={0.58} metalness={0.05} />;
+      return (
+        <group>
+          {/* Gambe e base in teak/legno */}
+          {[-w / 2 + 0.08, w / 2 - 0.08].map((lx, i) =>
+            [-d / 2 + 0.08, d / 2 - 0.08].map((lz, j) => (
+              <mesh key={`gsl_${i}_${j}`} position={[lx, legH / 2, lz]} castShadow>
+                <boxGeometry args={[0.055, legH, 0.055]} />
+                {woodFrame}
+              </mesh>
+            ))
+          )}
+          <mesh position={[0, legH + frameH / 2, 0]} castShadow receiveShadow>
+            <boxGeometry args={[w, frameH, d]} />
+            {woodFrame}
+          </mesh>
+          {/* Struttura schienale e braccioli a doghe */}
+          <mesh position={[0, legH + frameH + backH * 0.4, -d / 2 + 0.04]} castShadow receiveShadow>
+            <boxGeometry args={[w, backH * 0.85, 0.07]} />
+            {woodFrame}
+          </mesh>
+          {[-w / 2 + armW / 2, w / 2 - armW / 2].map((ax, idx) => (
+            <mesh key={`gsa_${idx}`} position={[ax, legH + frameH + 0.18, 0.02]} castShadow receiveShadow>
+              <boxGeometry args={[armW, 0.36, d - 0.08]} />
+              {woodFrame}
+            </mesh>
+          ))}
+          {/* 3 cuscini seduta */}
+          {[-1, 0, 1].map((ci) => {
+            const cw = (w - armW * 2 - 0.06) / 3;
+            return (
+              <group key={`gsc_${ci}`}>
+                <RoundedBox
+                  args={[cw - 0.015, seatH, d - 0.16]}
+                  radius={0.035}
+                  smoothness={3}
+                  position={[ci * cw, legH + frameH + seatH / 2, 0.04]}
+                  castShadow
+                  receiveShadow
+                >
+                  {mainMat}
+                </RoundedBox>
+                <RoundedBox
+                  args={[cw - 0.02, backH * 0.72, 0.16]}
+                  radius={0.04}
+                  smoothness={3}
+                  position={[ci * cw, legH + frameH + seatH + backH * 0.3, -d / 2 + 0.17]}
+                  rotation={[-0.14, 0, 0]}
+                  castShadow
+                  receiveShadow
+                >
+                  {mainMat}
+                </RoundedBox>
+              </group>
+            );
+          })}
+        </group>
+      );
+    }
+
+    case 'garden_sunbed': {
+      const legH = 0.2;
+      const frameT = 0.06;
+      const padT = 0.07;
+      const flatLen = d * 0.62;
+      const backLen = d * 0.35;
+      const frameMat = <meshStandardMaterial color="#8f623c" roughness={0.55} />;
+      return (
+        <group>
+          {/* Telaio orizzontale + 4 gambe */}
+          <mesh position={[0, legH + frameT / 2, 0]} castShadow receiveShadow>
+            <boxGeometry args={[w, frameT, d]} />
+            {frameMat}
+          </mesh>
+          {[-w / 2 + 0.06, w / 2 - 0.06].map((lx, i) =>
+            [-d / 2 + 0.14, d / 2 - 0.14].map((lz, j) => (
+              <mesh key={`sbl_${i}_${j}`} position={[lx, legH / 2, lz]} castShadow>
+                <boxGeometry args={[0.045, legH, 0.045]} />
+                {frameMat}
+              </mesh>
+            ))
+          )}
+          {/* Materassino piano inferiore */}
+          <RoundedBox
+            args={[w - 0.06, padT, flatLen]}
+            radius={0.025}
+            smoothness={2}
+            position={[0, legH + frameT + padT / 2, d / 2 - flatLen / 2 - 0.03]}
+            castShadow
+            receiveShadow
+          >
+            {mainMat}
+          </RoundedBox>
+          {/* Schienale reclinato */}
+          <group position={[0, legH + frameT, d / 2 - flatLen - 0.04]} rotation={[0.52, 0, 0]}>
+            <RoundedBox
+              args={[w - 0.06, padT, backLen]}
+              radius={0.025}
+              smoothness={2}
+              position={[0, padT / 2, -backLen / 2]}
+              castShadow
+              receiveShadow
+            >
+              {mainMat}
+            </RoundedBox>
+            {/* Cuscino poggiatesta */}
+            <mesh position={[0, padT + 0.04, -backLen * 0.78]} rotation={[0, 0, Math.PI / 2]} castShadow>
+              <cylinderGeometry args={[0.055, 0.055, w * 0.62, 12]} />
+              <meshStandardMaterial color="#ffffff" roughness={0.9} />
+            </mesh>
+          </group>
+        </group>
+      );
+    }
+
+    case 'garden_bench': {
+      const seatY = h * 0.52;
+      const ironMat = <meshStandardMaterial color="#27313d" roughness={0.4} metalness={0.78} />;
+      return (
+        <group>
+          {/* Fianchi in ferro battuto / metallo scuro */}
+          {[-w / 2 + 0.08, w / 2 - 0.08].map((sx, idx) => (
+            <group key={`gbs_${idx}`}>
+              <mesh position={[sx, seatY / 2, d / 2 - 0.06]} castShadow>
+                <boxGeometry args={[0.04, seatY, 0.04]} />
+                {ironMat}
+              </mesh>
+              <mesh position={[sx, h * 0.46, -d / 2 + 0.06]} rotation={[-0.12, 0, 0]} castShadow>
+                <boxGeometry args={[0.04, h * 0.92, 0.04]} />
+                {ironMat}
+              </mesh>
+              <mesh position={[sx, seatY + 0.16, 0]} castShadow>
+                <boxGeometry args={[0.045, 0.035, d - 0.08]} />
+                {ironMat}
+              </mesh>
+            </group>
+          ))}
+          {/* 3 doghe seduta */}
+          {[-0.14, 0, 0.14].map((sz, i) => (
+            <mesh key={`gbt_${i}`} position={[0, seatY, sz]} castShadow receiveShadow>
+              <boxGeometry args={[w, 0.035, 0.11]} />
+              {mainMat}
+            </mesh>
+          ))}
+          {/* 3 doghe schienale */}
+          {[0.12, 0.25, 0.38].map((dy, i) => (
+            <mesh
+              key={`gbb_${i}`}
+              position={[0, seatY + dy, -d / 2 + 0.07 - dy * 0.1]}
+              rotation={[-0.14, 0, 0]}
+              castShadow
+              receiveShadow
+            >
+              <boxGeometry args={[w, 0.095, 0.03]} />
+              {mainMat}
+            </mesh>
+          ))}
+        </group>
+      );
+    }
+
+    case 'garden_bbq': {
+      const baseH = h * 0.72;
+      const grillW = w * 0.54;
+      const shelfW = (w - grillW) / 2;
+      return (
+        <group>
+          {/* Mobiletto inferiore */}
+          <mesh position={[0, baseH / 2 + 0.04, 0]} castShadow receiveShadow>
+            <boxGeometry args={[grillW, baseH - 0.04, d * 0.88]} />
+            {mainMat}
+          </mesh>
+          {/* 4 ruote */}
+          {[-grillW / 2 + 0.06, grillW / 2 - 0.06].map((wx, i) =>
+            [-d / 2 + 0.08, d / 2 - 0.08].map((wz, j) => (
+              <mesh key={`bbw_${i}_${j}`} position={[wx, 0.04, wz]} rotation={[0, 0, Math.PI / 2]} castShadow>
+                <cylinderGeometry args={[0.04, 0.04, 0.03, 12]} />
+                <meshStandardMaterial color="#1e293b" roughness={0.6} />
+              </mesh>
+            ))
+          )}
+          {/* Ripiani laterali in acciaio */}
+          {[-grillW / 2 - shelfW / 2, grillW / 2 + shelfW / 2].map((sx, idx) => (
+            <mesh key={`bbs_${idx}`} position={[sx, baseH, 0]} castShadow receiveShadow>
+              <boxGeometry args={[shelfW - 0.02, 0.035, d * 0.85]} />
+              {chromeMat}
+            </mesh>
+          ))}
+          {/* Braciere e cappa barbecue */}
+          <mesh position={[0, baseH + (h - baseH) * 0.45, -0.02]} castShadow receiveShadow>
+            <boxGeometry args={[grillW, (h - baseH) * 0.9, d * 0.82]} />
+            <meshStandardMaterial color="#1e293b" roughness={0.35} metalness={0.65} />
+          </mesh>
+          {/* Maniglia cappa cromata */}
+          <mesh position={[0, baseH + (h - baseH) * 0.55, d * 0.43]} castShadow>
+            <boxGeometry args={[grillW * 0.65, 0.022, 0.04]} />
+            {chromeMat}
+          </mesh>
+          {/* Manopole frontali */}
+          {[-0.16, -0.05, 0.05, 0.16].map((kx, idx) => (
+            <mesh key={`bbk_${idx}`} position={[kx, baseH - 0.05, d * 0.45]} rotation={[Math.PI / 2, 0, 0]}>
+              <cylinderGeometry args={[0.022, 0.022, 0.025, 12]} />
+              <meshStandardMaterial color={idx === 0 ? '#dc2626' : '#cbd5e1'} roughness={0.3} metalness={0.7} />
+            </mesh>
+          ))}
+        </group>
+      );
+    }
+
+    case 'garden_tree': {
+      const r = Math.min(w, d) * 0.48;
+      const trunkH = h * 0.46;
+      const trunkR = Math.max(0.07, Math.min(0.18, r * 0.16));
+      return (
+        <group>
+          {/* Tronco naturale rastremato */}
+          <mesh position={[0, trunkH / 2, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[trunkR * 0.72, trunkR * 1.15, trunkH, 12]} />
+            <meshStandardMaterial color="#5c4033" roughness={0.92} />
+          </mesh>
+          {/* Chioma multi-livello rigogliosa */}
+          <mesh position={[0, trunkH + (h - trunkH) * 0.42, 0]} castShadow receiveShadow>
+            <dodecahedronGeometry args={[r * 0.76, 1]} />
+            <meshStandardMaterial color={color} roughness={0.86} />
+          </mesh>
+          <mesh position={[r * 0.34, trunkH + (h - trunkH) * 0.32, r * 0.24]} castShadow receiveShadow>
+            <dodecahedronGeometry args={[r * 0.52, 1]} />
+            <meshStandardMaterial color="#4b8c4e" roughness={0.88} />
+          </mesh>
+          <mesh position={[-r * 0.36, trunkH + (h - trunkH) * 0.36, -r * 0.2]} castShadow receiveShadow>
+            <dodecahedronGeometry args={[r * 0.54, 1]} />
+            <meshStandardMaterial color="#2f6b36" roughness={0.88} />
+          </mesh>
+          <mesh position={[0.06, h - r * 0.34, -r * 0.14]} castShadow receiveShadow>
+            <dodecahedronGeometry args={[r * 0.46, 1]} />
+            <meshStandardMaterial color="#589b56" roughness={0.86} />
+          </mesh>
+        </group>
+      );
+    }
+
+    case 'garden_hedge': {
+      const count = Math.max(3, Math.min(12, Math.round(w / Math.max(0.32, d * 0.85))));
+      const r = Math.min(d * 0.56, (w / count) * 0.7);
+      return (
+        <group>
+          {/* Nucleo siepe squadrata */}
+          <RoundedBox
+            args={[w * 0.96, h * 0.88, d * 0.86]}
+            radius={Math.min(0.12, d * 0.25)}
+            smoothness={2}
+            position={[0, h * 0.44, 0]}
+            castShadow
+            receiveShadow
+          >
+            <meshStandardMaterial color={color} roughness={0.9} />
+          </RoundedBox>
+          {/* Ciuffi organici superiori per volume naturale */}
+          {Array.from({ length: count }).map((_, i) => {
+            const hx = -w / 2 + ((i + 0.5) / count) * w;
+            return (
+              <mesh
+                key={`hgc_${i}`}
+                position={[hx, h * 0.82 + (i % 2 === 0 ? 0.04 : -0.02), i % 2 === 0 ? 0.03 : -0.03]}
+                castShadow
+                receiveShadow
+              >
+                <dodecahedronGeometry args={[r * 0.72, 1]} />
+                <meshStandardMaterial color={i % 2 === 0 ? color : '#3c7e44'} roughness={0.9} />
+              </mesh>
+            );
+          })}
+        </group>
+      );
+    }
+
+    case 'garden_planter': {
+      const boxH = h * 0.58;
+      const count = Math.max(2, Math.min(6, Math.round(w / 0.35)));
+      const r = Math.min(d * 0.38, 0.18);
+      return (
+        <group>
+          {/* Vasca fioriera */}
+          <mesh position={[0, boxH / 2, 0]} castShadow receiveShadow>
+            <boxGeometry args={[w, boxH, d]} />
+            {mainMat}
+          </mesh>
+          {/* Bordo superiore */}
+          <mesh position={[0, boxH, 0]} castShadow receiveShadow>
+            <boxGeometry args={[w + 0.04, 0.045, d + 0.04]} />
+            {mainMat}
+          </mesh>
+          {/* Terriccio */}
+          <mesh position={[0, boxH + 0.005, 0]} receiveShadow>
+            <boxGeometry args={[w - 0.06, 0.02, d - 0.06]} />
+            <meshStandardMaterial color="#4a3525" roughness={0.96} />
+          </mesh>
+          {/* Piantine e fiori */}
+          {Array.from({ length: count }).map((_, i) => {
+            const px = -w / 2 + ((i + 0.5) / count) * w;
+            const flColor = i % 3 === 0 ? '#f43f5e' : i % 3 === 1 ? '#f59e0b' : '#ec4899';
+            return (
+              <group key={`pln_${i}`} position={[px, boxH + r * 0.75, 0]}>
+                <mesh castShadow receiveShadow>
+                  <dodecahedronGeometry args={[r, 1]} />
+                  <meshStandardMaterial color={i % 2 === 0 ? '#3f7d4c' : '#4d8f56'} roughness={0.86} />
+                </mesh>
+                <mesh position={[0.04, r * 0.75, 0.03]}>
+                  <sphereGeometry args={[0.035, 8, 8]} />
+                  <meshStandardMaterial color={flColor} roughness={0.6} />
+                </mesh>
+              </group>
+            );
+          })}
+        </group>
+      );
+    }
+
+    case 'garden_fence': {
+      const postCount = Math.max(2, Math.round(w / 1.0) + 1);
+      const picketCount = Math.max(6, Math.min(30, Math.round(w / 0.12)));
+      const picketW = (w / picketCount) * 0.72;
+      return (
+        <group>
+          {/* Pali verticali */}
+          {Array.from({ length: postCount }).map((_, i) => {
+            const px = -w / 2 + (i / Math.max(1, postCount - 1)) * w;
+            return (
+              <mesh key={`fnp_${i}`} position={[px, h / 2 + 0.03, 0]} castShadow receiveShadow>
+                <boxGeometry args={[0.075, h + 0.06, Math.max(0.075, d * 0.75)]} />
+                {mainMat}
+              </mesh>
+            );
+          })}
+          {/* Traverse orizzontali */}
+          {[h * 0.25, h * 0.75].map((ry, idx) => (
+            <mesh key={`fnr_${idx}`} position={[0, ry, -0.01]} castShadow receiveShadow>
+              <boxGeometry args={[w, 0.06, 0.035]} />
+              {mainMat}
+            </mesh>
+          ))}
+          {/* Doghe verticali */}
+          {Array.from({ length: picketCount }).map((_, i) => {
+            const sx = -w / 2 + ((i + 0.5) / picketCount) * w;
+            return (
+              <mesh key={`fnk_${i}`} position={[sx, h / 2, 0.02]} castShadow receiveShadow>
+                <boxGeometry args={[picketW, h, 0.022]} />
+                {mainMat}
+              </mesh>
+            );
+          })}
+        </group>
+      );
+    }
+
+    case 'garden_lamp': {
+      const r = Math.min(w, d) * 0.34;
+      const bodyH = h * 0.68;
+      const glassH = h * 0.22;
+      return (
+        <group>
+          {/* Base cilindrica */}
+          <mesh position={[0, 0.03, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[r * 1.15, r * 1.25, 0.06, 16]} />
+            {mainMat}
+          </mesh>
+          {/* Palo bollard */}
+          <mesh position={[0, 0.06 + bodyH / 2, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[r * 0.62, r * 0.7, bodyH, 16]} />
+            {mainMat}
+          </mesh>
+          {/* Diffusore luce calda */}
+          <mesh position={[0, 0.06 + bodyH + glassH / 2, 0]}>
+            <cylinderGeometry args={[r * 0.65, r * 0.65, glassH, 16]} />
+            <meshStandardMaterial
+              color="#fffbeb"
+              emissive="#fde68a"
+              emissiveIntensity={1.6}
+              roughness={0.2}
+            />
+          </mesh>
+          {/* Coperchio superiore */}
+          <mesh position={[0, 0.06 + bodyH + glassH + 0.025, 0]} castShadow>
+            <cylinderGeometry args={[r * 0.85, r * 0.95, 0.05, 16]} />
+            {mainMat}
+          </mesh>
+        </group>
+      );
+    }
+
+    case 'garden_firepit': {
+      const r = Math.min(w, d) / 2;
+      const bowlH = h * 0.72;
+      return (
+        <group>
+          {/* Base braciere */}
+          <mesh position={[0, h * 0.14, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[r * 0.55, r * 0.65, h * 0.28, 20]} />
+            <meshStandardMaterial color="#334155" roughness={0.65} metalness={0.5} />
+          </mesh>
+          {/* Coppa esterna in acciaio corten / pietra */}
+          <mesh position={[0, h * 0.28 + bowlH / 2, 0]} castShadow receiveShadow>
+            <cylinderGeometry args={[r, r * 0.76, bowlH, 24]} />
+            {mainMat}
+          </mesh>
+          {/* Interno braci scure */}
+          <mesh position={[0, h - 0.03, 0]}>
+            <cylinderGeometry args={[r * 0.82, r * 0.78, 0.05, 20]} />
+            <meshStandardMaterial color="#1c1917" emissive="#9a3412" emissiveIntensity={0.7} roughness={0.9} />
+          </mesh>
+          {/* Ciocchi di legna incrociati */}
+          {[-0.45, 0.45, 1.3].map((ang, i) => (
+            <mesh key={`fpl_${i}`} position={[0, h + 0.03, 0]} rotation={[Math.PI / 2, 0, ang]} castShadow>
+              <cylinderGeometry args={[0.04, 0.045, r * 0.95, 8]} />
+              <meshStandardMaterial color="#4a2e1b" roughness={0.92} />
+            </mesh>
+          ))}
+          {/* Fiamme luminose */}
+          <mesh position={[0, h + 0.15, 0]}>
+            <coneGeometry args={[r * 0.28, 0.28, 7]} />
+            <meshStandardMaterial color="#fb923c" emissive="#f97316" emissiveIntensity={2.4} toneMapped={false} roughness={0.2} />
+          </mesh>
+          <mesh position={[0.06, h + 0.12, -0.04]}>
+            <coneGeometry args={[r * 0.18, 0.2, 6]} />
+            <meshStandardMaterial color="#fef08a" emissive="#facc15" emissiveIntensity={2.6} toneMapped={false} roughness={0.2} />
+          </mesh>
+        </group>
+      );
+    }
+
+    case 'fireplace_classic': {
+      const baseH = 0.11;
+      const mantelH = 0.11;
+      const pillarW = Math.max(0.18, w * 0.18);
+      const openingW = Math.max(0.45, w - pillarW * 2);
+      const openingH = Math.max(0.45, h - baseH - mantelH - 0.16);
+      const backMat = <meshStandardMaterial color="#18181b" roughness={0.85} />;
+      return (
+        <group>
+          {/* Pedana focolare in pietra/marmo */}
+          <mesh position={[0, baseH / 2, 0.04]} castShadow receiveShadow>
+            <boxGeometry args={[w + 0.1, baseH, d + 0.08]} />
+            {mainMat}
+          </mesh>
+          {/* Fondo refrattario scuro */}
+          <mesh position={[0, baseH + openingH / 2, -d / 2 + 0.08]} castShadow receiveShadow>
+            <boxGeometry args={[w - 0.04, openingH + 0.16, 0.16]} />
+            {backMat}
+          </mesh>
+          {/* 2 pilastri laterali cornice */}
+          {[-w / 2 + pillarW / 2, w / 2 - pillarW / 2].map((px, idx) => (
+            <mesh key={`fcp_${idx}`} position={[px, baseH + (h - baseH - mantelH) / 2, 0.02]} castShadow receiveShadow>
+              <boxGeometry args={[pillarW, h - baseH - mantelH, d - 0.04]} />
+              {mainMat}
+            </mesh>
+          ))}
+          {/* Architrave sopra bocca focolare */}
+          <mesh position={[0, h - mantelH - 0.08, 0.02]} castShadow receiveShadow>
+            <boxGeometry args={[w, 0.16, d - 0.04]} />
+            {mainMat}
+          </mesh>
+          {/* Mensola superiore sagomata */}
+          <mesh position={[0, h - mantelH / 2, 0.04]} castShadow receiveShadow>
+            <boxGeometry args={[w + 0.14, mantelH, d + 0.08]} />
+            {mainMat}
+          </mesh>
+          {/* Cappa / canna superiore */}
+          <mesh position={[0, h + 0.45, -d * 0.1]} castShadow receiveShadow>
+            <boxGeometry args={[w * 0.72, 0.9, d * 0.76]} />
+            <meshStandardMaterial color="#f1efe9" roughness={0.88} />
+          </mesh>
+          {/* Letto di braci + ciocchi + fiamme */}
+          <mesh position={[0, baseH + 0.04, 0.02]}>
+            <boxGeometry args={[openingW * 0.75, 0.06, d * 0.42]} />
+            <meshStandardMaterial color="#431407" emissive="#c2410c" emissiveIntensity={1.1} roughness={0.9} />
+          </mesh>
+          {[-0.25, 0.25].map((ang, i) => (
+            <mesh key={`fcl_${i}`} position={[0, baseH + 0.1, 0.02]} rotation={[0, ang, Math.PI / 2]} castShadow>
+              <cylinderGeometry args={[0.04, 0.045, openingW * 0.62, 8]} />
+              <meshStandardMaterial color="#4a2e1b" roughness={0.92} />
+            </mesh>
+          ))}
+          {[-0.14, 0, 0.14].map((fx, i) => (
+            <mesh key={`fcf_${i}`} position={[fx, baseH + 0.24 + (i === 1 ? 0.05 : 0), 0.02]}>
+              <coneGeometry args={[i === 1 ? 0.11 : 0.08, i === 1 ? 0.28 : 0.2, 6]} />
+              <meshStandardMaterial
+                color={i === 1 ? '#fef08a' : '#fb923c'}
+                emissive={i === 1 ? '#facc15' : '#f97316'}
+                emissiveIntensity={2.3}
+                toneMapped={false}
+              />
+            </mesh>
+          ))}
+        </group>
+      );
+    }
+
+    case 'fireplace_modern': {
+      const slotW = w * 0.74;
+      const slotH = Math.min(0.38, h * 0.34);
+      const slotY = h * 0.48;
+      return (
+        <group>
+          {/* Monolite inferiore sotto focolare */}
+          <mesh position={[0, (slotY - slotH / 2) / 2, 0]} castShadow receiveShadow>
+            <boxGeometry args={[w, slotY - slotH / 2, d]} />
+            {mainMat}
+          </mesh>
+          {/* Fianchi laterali */}
+          {[-(w + slotW) / 4, (w + slotW) / 4].map((sx, idx) => (
+            <mesh key={`fms_${idx}`} position={[sx, slotY, 0]} castShadow receiveShadow>
+              <boxGeometry args={[(w - slotW) / 2, slotH, d]} />
+              {mainMat}
+            </mesh>
+          ))}
+          {/* Fascia superiore sopra focolare */}
+          <mesh position={[0, slotY + slotH / 2 + (h - slotY - slotH / 2) / 2, 0]} castShadow receiveShadow>
+            <boxGeometry args={[w, h - slotY - slotH / 2, d]} />
+            {mainMat}
+          </mesh>
+          {/* Sfondo nero panoramico */}
+          <mesh position={[0, slotY, -d / 2 + 0.08]}>
+            <boxGeometry args={[slotW, slotH, 0.12]} />
+            <meshStandardMaterial color="#090d16" roughness={0.6} />
+          </mesh>
+          {/* Barra braciere lineare LED / elettrico */}
+          <mesh position={[0, slotY - slotH / 2 + 0.04, 0.02]}>
+            <boxGeometry args={[slotW * 0.9, 0.05, d * 0.45]} />
+            <meshStandardMaterial color="#7c2d12" emissive="#ea580c" emissiveIntensity={1.6} toneMapped={false} />
+          </mesh>
+          {/* Lingue di fiamma lineari */}
+          {[-0.32, -0.16, 0, 0.16, 0.32].map((rx, i) => (
+            <mesh key={`fmf_${i}`} position={[slotW * rx, slotY - 0.02, 0.02]}>
+              <coneGeometry args={[0.055, i % 2 === 0 ? 0.2 : 0.15, 6]} />
+              <meshStandardMaterial
+                color={i % 2 === 0 ? '#fde047' : '#fb923c'}
+                emissive={i % 2 === 0 ? '#f59e0b' : '#f97316'}
+                emissiveIntensity={2.5}
+                toneMapped={false}
+              />
+            </mesh>
+          ))}
+          {/* Vetro panoramico frontale */}
+          <mesh position={[0, slotY, d / 2 - 0.02]}>
+            <boxGeometry args={[slotW, slotH - 0.02, 0.014]} />
+            <meshPhysicalMaterial color="#e0f2fe" transparent opacity={0.22} roughness={0.05} metalness={0.1} />
+          </mesh>
+        </group>
+      );
+    }
+
+    case 'fireplace_corner': {
+      const baseH = 0.28;
+      const bodyH = h - baseH;
+      const r = Math.min(w, d) * 0.56;
+      return (
+        <group>
+          {/* Basamento ad angolo con panca in pietra */}
+          <mesh position={[-w * 0.08, baseH / 2, -d * 0.08]} castShadow receiveShadow>
+            <boxGeometry args={[w * 0.84, baseH, d * 0.84]} />
+            <meshStandardMaterial color="#cbd5e1" roughness={0.5} />
+          </mesh>
+          {/* Corpo caminetto ruotato a 45° verso la stanza */}
+          <group position={[-w * 0.06, baseH, -d * 0.06]} rotation={[0, Math.PI / 4, 0]}>
+            {/* Camera focolare scura */}
+            <mesh position={[0, bodyH * 0.28, -0.08]} castShadow receiveShadow>
+              <boxGeometry args={[r * 1.15, bodyH * 0.52, r * 0.72]} />
+              <meshStandardMaterial color="#18181b" roughness={0.85} />
+            </mesh>
+            {/* Fiamme interne */}
+            {[-0.1, 0.02, 0.12].map((fx, i) => (
+              <mesh key={`fcrf_${i}`} position={[fx, 0.18, 0.05]}>
+                <coneGeometry args={[0.075, i === 1 ? 0.26 : 0.19, 6]} />
+                <meshStandardMaterial
+                  color={i === 1 ? '#fef08a' : '#fb923c'}
+                  emissive={i === 1 ? '#facc15' : '#f97316'}
+                  emissiveIntensity={2.4}
+                  toneMapped={false}
+                />
+              </mesh>
+            ))}
+            {/* Vetro frontale */}
+            <mesh position={[0, bodyH * 0.26, r * 0.28]}>
+              <boxGeometry args={[r * 0.96, bodyH * 0.44, 0.015]} />
+              <meshPhysicalMaterial color="#e0f2fe" transparent opacity={0.26} roughness={0.06} />
+            </mesh>
+            {/* Cappa piramidale moderna */}
+            <mesh position={[0, bodyH * 0.78, -0.05]} castShadow receiveShadow>
+              <boxGeometry args={[r * 1.18, bodyH * 0.5, r * 0.76]} />
+              {mainMat}
+            </mesh>
+          </group>
+        </group>
+      );
+    }
+
+    case 'fireplace_bio': {
+      const baseH = h * 0.56;
+      const glassH = h - baseH;
+      return (
+        <group>
+          {/* Struttura freestanding in metallo opaco */}
+          <RoundedBox
+            args={[w, baseH, d]}
+            radius={0.02}
+            smoothness={2}
+            position={[0, baseH / 2, 0]}
+            castShadow
+            receiveShadow
+          >
+            {mainMat}
+          </RoundedBox>
+          {/* Bruciatore inox incassato */}
+          <mesh position={[0, baseH + 0.012, 0]}>
+            <boxGeometry args={[w * 0.68, 0.024, d * 0.36]} />
+            {chromeMat}
+          </mesh>
+          {/* Fiamme bioetanolo */}
+          {[-0.22, 0, 0.22].map((rx, i) => (
+            <mesh key={`fbi_${i}`} position={[w * rx, baseH + 0.12, 0]}>
+              <coneGeometry args={[0.045, i === 1 ? 0.2 : 0.15, 6]} />
+              <meshStandardMaterial
+                color={i === 1 ? '#fef08a' : '#fb923c'}
+                emissive={i === 1 ? '#facc15' : '#f97316'}
+                emissiveIntensity={2.4}
+                toneMapped={false}
+              />
+            </mesh>
+          ))}
+          {/* 2 lastre vetro temperato protettivo fronte/retro */}
+          {[-d * 0.32, d * 0.32].map((gz, idx) => (
+            <mesh key={`fbg_${idx}`} position={[0, baseH + glassH / 2, gz]}>
+              <boxGeometry args={[w * 0.88, glassH, 0.012]} />
+              <meshPhysicalMaterial
+                color="#e0f2fe"
+                transparent
+                opacity={0.28}
+                roughness={0.04}
+                metalness={0.1}
+                clearcoat={1}
+              />
+            </mesh>
+          ))}
+        </group>
+      );
+    }
+
     default:
       return (
         <mesh position={[0, h / 2, 0]} castShadow receiveShadow>
@@ -1934,6 +2872,52 @@ const ProceduralFurniture: React.FC<{
         </mesh>
       );
   }
+};
+
+/** Mesh dedicata al prato da giardino con texture PBR procedurale erba + sottobase a filo terreno */
+const GardenLawn3D: React.FC<{ w: number; d: number; h: number; color: string }> = ({
+  w,
+  d,
+  h,
+  color,
+}) => {
+  const lawnH = Math.max(0.02, Math.min(0.12, h));
+  const grassPbr = useMemo(
+    () => getFloorPbrTextures('prato', Math.max(1, w / 1.8), Math.max(1, d / 1.8), color),
+    [w, d, color]
+  );
+
+  useEffect(() => {
+    return () => {
+      grassPbr.map.dispose();
+      grassPbr.bumpMap.dispose();
+      grassPbr.roughnessMap.dispose();
+    };
+  }, [grassPbr]);
+
+  return (
+    <group>
+      {/* Sottobase terra/bordura estesa fino al piano terreno esterno */}
+      <mesh position={[0, -0.055, 0]} receiveShadow>
+        <boxGeometry args={[w + 0.04, 0.12, d + 0.04]} />
+        <meshStandardMaterial color="#5c4938" roughness={0.95} />
+      </mesh>
+      {/* Manto erboso PBR */}
+      <mesh position={[0, lawnH / 2, 0]} receiveShadow>
+        <boxGeometry args={[w, lawnH, d]} />
+        <meshStandardMaterial
+          color="#ffffff"
+          map={grassPbr.map}
+          bumpMap={grassPbr.bumpMap}
+          bumpScale={0.022}
+          roughnessMap={grassPbr.roughnessMap}
+          roughness={1}
+          metalness={0}
+          envMapIntensity={0.45}
+        />
+      </mesh>
+    </group>
+  );
 };
 
 export const FurnitureMesh3D: React.FC<{

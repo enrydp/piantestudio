@@ -18,7 +18,7 @@ export interface FloorStrip {
 export interface DetectedRoom {
   id: string;
   name: string;
-  kind: 'bagno' | 'cucina' | 'soggiorno_cucina' | 'soggiorno' | 'camera' | 'studio' | 'scale' | 'generica';
+  kind: 'bagno' | 'cucina' | 'soggiorno_cucina' | 'soggiorno' | 'camera' | 'studio' | 'scale' | 'giardino' | 'generica';
   areaSqm: number;
   perimeterM: number;
   bounds: {
@@ -244,13 +244,21 @@ function classifyRoomFromFurniture(items: Furniture[]): {
     types.has('sofa_2') ||
     types.has('sofa_3') ||
     types.has('sofa_l') ||
-    types.has('tv_stand');
+    types.has('tv_stand') ||
+    types.has('fireplace_classic') ||
+    types.has('fireplace_modern') ||
+    types.has('fireplace_corner') ||
+    types.has('fireplace_bio');
   const hasDoubleBed = types.has('bed_double');
   const hasSingleBed = types.has('bed_single') || types.has('bed_bunk');
   const hasStudy = types.has('desk') || types.has('bookshelf');
   const hasStairs =
     types.has('stairs_straight') || types.has('stairs_l') || types.has('stairs_u');
+  const hasGarden = items.some((f) => f.category === 'Giardino' || f.geometryType.startsWith('garden_'));
 
+  if (hasGarden && !hasBath && !hasKitchen && !hasDoubleBed && !hasSingleBed) {
+    return { kind: 'giardino', baseName: 'Giardino' };
+  }
   if (hasBath && !hasKitchen && !hasDoubleBed && !hasSingleBed) {
     return { kind: 'bagno', baseName: 'Bagno' };
   }

@@ -13,6 +13,14 @@ import { getWallsBounds, wallAngleRad, wallLength } from '../utils/geometry';
 import { getFloorPbrTextures, getWallPlasterTextures } from '../utils/proceduralTextures';
 import type { FloorStrip } from '../utils/rooms';
 
+export interface StairCutout2D {
+  x: number;
+  y: number;
+  width: number;
+  depth: number;
+  rotation: number;
+}
+
 interface RoomMesh3DProps {
   walls: Wall[];
   openings: Opening[];
@@ -25,6 +33,12 @@ interface RoomMesh3DProps {
   centerX?: number;
   centerZ?: number;
   floorStrips?: FloorStrip[];
+  /** Mostra il piano terreno esterno 120×120 m (solo sul livello più basso) */
+  showGroundPlane?: boolean;
+  /** Spessore soletta pavimento/solaio interpiano in metri (default 0.04 al PT, 0.25 ai piani superiori) */
+  slabThickness?: number;
+  /** Fori rettangolari nel solaio in corrispondenza delle scale del piano inferiore */
+  stairCutouts?: StairCutout2D[];
 }
 
 const EMPTY_OPENINGS: Opening[] = [];
@@ -378,7 +392,7 @@ const WallWithOpenings3D: React.FC<{
 
 WallWithOpenings3D.displayName = 'WallWithOpenings3D';
 
-/** Soletta pavimento PBR isolata dai muri così il cambio texture/colore agisce esclusivamente sul pavimento */
+/** Soletta pavimento PBR isolata dai muri con supporto solai interpiano e fori automatici per le scale */
 const FloorSlab3D: React.FC<{
   floorW: number;
   floorD: number;
@@ -386,73 +400,193 @@ const FloorSlab3D: React.FC<{
   floorColor?: string;
   centerX: number;
   centerZ: number;
+  slabCenterX: number;
+  slabCenterZ: number;
+  slabThickness: number;
+  showPlinth: boolean;
   floorStrips?: FloorStrip[];
-}> = React.memo(({ floorW, floorD, floorTexture, floorColor, centerX, centerZ, floorStrips }) => {
-  const floorPbr = useMemo(
-    () => getFloorPbrTextures(floorTexture, floorW / 1.85, floorD / 1.85, floorColor),
-    [floorTexture, floorW, floorD, floorColor]
-  );
+  stairCutouts?: StairCutout2D[];
+}> = React.memo(
+  ({
+    floorW,
+    floorD,
+    floorTexture,
+    floorColor,
+    centerX,
+    centerZ,
+    slabCenterX,
+    slabCenterZ,
+    slabThickness,
+    showPlinth,
+    floorStrips,
+    stairCutouts,
+  }) => {
+    const floorPbr = useMemo(
+      () => getFloorPbrTextures(floorTexture, floorW / 1.85, floorD / 1.85, floorColor),
+      [floorTexture, floorW, floorD, floorColor]
+    );
 
-  useEffect(() => {
-    return () => {
-      floorPbr.map.dispose();
-      floorPbr.bumpMap.dispose();
-      floorPbr.roughnessMap.dispose();
-    };
-  }, [floorPbr]);
+    useEffect(() => {
+      return () => {
+        floorPbr.map.dispose();
+        floorPbr.bumpMap.dispose();
+        floorPbr.roughnessMap.dispose();
+      };
+    }, [floorPbr]);
 
-  const bumpScale =
-    floorTexture === 'parquet' ? 0.014 : floorTexture === 'piastrelle' ? 0.013 : 0.008;
+    // Geometria solaio forato (Shape + Path holes) quando il piano inferiore ha una scala
+    const cutoutGeometry = useMemo(() => {
+      if (!stairCutouts || stairCutouts.length === 0 || (floorStrips && floorStrips.length > 0)) {
+        return null;
+      }
+      const hw = floorW / 2;
+      const hd = floorD / 2;
+      const shape = new THREE.Shape();
+      // Coordinate Shape (sx, sy): dopo rotateX(-PI/2) -> world X = sx, world Z = -sy
+      shape.moveTo(-hw, -hd);
+      shape.lineTo(hw, -hd);
+      shape.lineTo(hw, hd);
+      shape.lineTo(-hw, hd);
+      shape.closePath();
 
-  const material = (
-    <meshStandardMaterial
-      key={`${floorTexture}_${floorColor ?? ''}`}
-      color="#ffffff"
-      map={floorPbr.map}
-      bumpMap={floorPbr.bumpMap}
-      bumpScale={bumpScale}
-      roughnessMap={floorPbr.roughnessMap}
-      roughness={1}
-      metalness={floorTexture === 'piastrelle' ? 0.04 : 0.02}
-      envMapIntensity={floorTexture === 'piastrelle' ? 1.15 : 0.9}
-    />
-  );
+      let hasValidHole = false;
+      for (const st of stairCutouts) {
+        const lx = st.x - slabCenterX;
+        const lz = st.y - slabCenterZ;
+        const shw = Math.max(0.25, st.width / 2 - 0.02);
+        const shd = Math.max(0.25, st.depth / 2 - 0.02);
+        const rad = (st.rotation * Math.PI) / 180;
+        const cos = Math.cos(rad);
+        const sin = Math.sin(rad);
+        const corners = [
+          { x: -shw, y: -shd },
+          { x: shw, y: -shd },
+          { x: shw, y: shd },
+          { x: -shw, y: shd },
+        ].map((c) => {
+          const wx = lx + c.x * cos - c.y * sin;
+          const wz = lz + c.x * sin + c.y * cos;
+          return {
+            sx: Math.max(-hw + 0.08, Math.min(hw - 0.08, wx)),
+            sy: Math.max(-hd + 0.08, Math.min(hd - 0.08, -wz)),
+          };
+        });
+        const minSx = Math.min(...corners.map((c) => c.sx));
+        const maxSx = Math.max(...corners.map((c) => c.sx));
+        const minSy = Math.min(...corners.map((c) => c.sy));
+        const maxSy = Math.max(...corners.map((c) => c.sy));
+        if (maxSx - minSx < 0.25 || maxSy - minSy < 0.25) continue;
 
-  if (floorStrips && floorStrips.length > 0) {
+        const hole = new THREE.Path();
+        hole.moveTo(corners[0].sx, corners[0].sy);
+        hole.lineTo(corners[1].sx, corners[1].sy);
+        hole.lineTo(corners[2].sx, corners[2].sy);
+        hole.lineTo(corners[3].sx, corners[3].sy);
+        hole.closePath();
+        shape.holes.push(hole);
+        hasValidHole = true;
+      }
+
+      if (!hasValidHole) return null;
+
+      const geo = new THREE.ExtrudeGeometry(shape, {
+        depth: slabThickness,
+        bevelEnabled: false,
+      });
+      // Normalizza UVs in scala metrica coerente con floorW/floorD
+      const uv = geo.attributes.uv;
+      if (uv) {
+        for (let i = 0; i < uv.count; i++) {
+          uv.setXY(i, (uv.getX(i) + hw) / floorW, (uv.getY(i) + hd) / floorD);
+        }
+        uv.needsUpdate = true;
+      }
+      geo.rotateX(-Math.PI / 2);
+      geo.computeVertexNormals();
+      return geo;
+    }, [stairCutouts, floorStrips, floorW, floorD, slabCenterX, slabCenterZ, slabThickness]);
+
+    useEffect(() => {
+      return () => {
+        cutoutGeometry?.dispose();
+      };
+    }, [cutoutGeometry]);
+
+    const bumpScale =
+      floorTexture === 'prato'
+        ? 0.022
+        : floorTexture === 'parquet'
+          ? 0.014
+          : floorTexture === 'piastrelle'
+            ? 0.013
+            : 0.008;
+
+    const material = (
+      <meshStandardMaterial
+        key={`${floorTexture}_${floorColor ?? ''}`}
+        color="#ffffff"
+        map={floorPbr.map}
+        bumpMap={floorPbr.bumpMap}
+        bumpScale={bumpScale}
+        roughnessMap={floorPbr.roughnessMap}
+        roughness={1}
+        metalness={floorTexture === 'piastrelle' ? 0.04 : floorTexture === 'prato' ? 0 : 0.02}
+        envMapIntensity={floorTexture === 'piastrelle' ? 1.15 : floorTexture === 'prato' ? 0.45 : 0.9}
+      />
+    );
+
+    if (floorStrips && floorStrips.length > 0) {
+      return (
+        <group>
+          {floorStrips.map((strip, idx) => (
+            <mesh
+              key={idx}
+              position={[
+                strip.x + strip.width / 2 - centerX,
+                -slabThickness / 2,
+                strip.y + strip.height / 2 - centerZ,
+              ]}
+              receiveShadow
+            >
+              <boxGeometry args={[strip.width, slabThickness, strip.height]} />
+              {material}
+            </mesh>
+          ))}
+        </group>
+      );
+    }
+
+    const offX = slabCenterX - centerX;
+    const offZ = slabCenterZ - centerZ;
+
     return (
       <group>
-        {floorStrips.map((strip, idx) => (
+        {cutoutGeometry ? (
           <mesh
-            key={idx}
-            position={[
-              strip.x + strip.width / 2 - centerX,
-              -0.02,
-              strip.y + strip.height / 2 - centerZ,
-            ]}
+            geometry={cutoutGeometry}
+            position={[offX, -slabThickness, offZ]}
+            castShadow
             receiveShadow
           >
-            <boxGeometry args={[strip.width, 0.04, strip.height]} />
             {material}
           </mesh>
-        ))}
+        ) : (
+          <mesh position={[offX, -slabThickness / 2, offZ]} castShadow receiveShadow>
+            <boxGeometry args={[floorW, slabThickness, floorD]} />
+            {material}
+          </mesh>
+        )}
+        {/* Basamento architettonico elegante sotto la soletta del piano terra */}
+        {showPlinth && (
+          <mesh position={[offX, -slabThickness - 0.035, offZ]} receiveShadow>
+            <boxGeometry args={[floorW + 0.14, 0.07, floorD + 0.14]} />
+            <meshStandardMaterial color="#3b4252" roughness={0.85} metalness={0.05} />
+          </mesh>
+        )}
       </group>
     );
   }
-
-  return (
-    <group>
-      <mesh position={[0, -0.02, 0]} receiveShadow>
-        <boxGeometry args={[floorW, 0.04, floorD]} />
-        {material}
-      </mesh>
-      {/* Basamento architettonico elegante sotto la soletta */}
-      <mesh position={[0, -0.075, 0]} receiveShadow>
-        <boxGeometry args={[floorW + 0.14, 0.07, floorD + 0.14]} />
-        <meshStandardMaterial color="#3b4252" roughness={0.85} metalness={0.05} />
-      </mesh>
-    </group>
-  );
-});
+);
 
 FloorSlab3D.displayName = 'FloorSlab3D';
 
@@ -468,6 +602,9 @@ export const RoomMesh3D: React.FC<RoomMesh3DProps> = ({
   centerX,
   centerZ,
   floorStrips,
+  showGroundPlane = true,
+  slabThickness = 0.04,
+  stairCutouts,
 }) => {
   const bounds = useMemo(() => getWallsBounds(walls), [walls]);
   const effectiveCenterX = centerX ?? bounds.centerX;
@@ -495,22 +632,31 @@ export const RoomMesh3D: React.FC<RoomMesh3DProps> = ({
 
   return (
     <group name="Casa_Struttura">
-      {/* Piano terreno esterno di contesto (travertino/sabbia architettonico caldo) */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.115, 0]} receiveShadow>
-        <planeGeometry args={[120, 120]} />
-        <meshStandardMaterial color="#d8d4cb" roughness={0.95} metalness={0} />
-      </mesh>
+      {/* Piano terreno esterno di contesto (solo al livello più basso) */}
+      {showGroundPlane && (
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.115, 0]} receiveShadow>
+          <planeGeometry args={[120, 120]} />
+          <meshStandardMaterial color="#d8d4cb" roughness={0.95} metalness={0} />
+        </mesh>
+      )}
 
-      {/* Soletta pavimento dell'abitazione o della singola stanza */}
-      <FloorSlab3D
-        floorW={floorW}
-        floorD={floorD}
-        floorTexture={floorTexture}
-        floorColor={floorColor}
-        centerX={effectiveCenterX}
-        centerZ={effectiveCenterZ}
-        floorStrips={floorStrips}
-      />
+      {/* Soletta pavimento dell'abitazione, del singolo piano (con eventuali fori scale) o della stanza */}
+      {walls.length > 0 && (
+        <FloorSlab3D
+          floorW={floorW}
+          floorD={floorD}
+          floorTexture={floorTexture}
+          floorColor={floorColor}
+          centerX={effectiveCenterX}
+          centerZ={effectiveCenterZ}
+          slabCenterX={bounds.centerX}
+          slabCenterZ={bounds.centerY}
+          slabThickness={slabThickness}
+          showPlinth={showGroundPlane}
+          floorStrips={floorStrips}
+          stairCutouts={stairCutouts}
+        />
+      )}
 
       {/* Muri attivi con fori CSG e battiscopa */}
       {activeWalls.map((wall) => (

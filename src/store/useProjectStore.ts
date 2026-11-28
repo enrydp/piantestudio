@@ -13,10 +13,12 @@ import type {
   DoorStyle,
   DoorSwing,
   EditorTool,
+  FloorLevel,
   FloorplanImage,
   FloorTextureType,
   Furniture,
   FurnitureCatalogItem,
+  LevelViewMode3D,
   Opening,
   OpeningType,
   Point2D,
@@ -28,11 +30,20 @@ import type {
 import rawCatalog from '../data/furnitureCatalog.json';
 import { OPENING_PRESETS } from '../types/project';
 import { autoAlignWalls } from '../utils/geometry';
+import {
+  cloneFloorLevel,
+  defaultLevelName,
+  ensureProjectLevels,
+  getOrderedLevelsWithElevation,
+} from '../utils/levels';
 import { DEFAULT_FLOOR_COLORS } from '../utils/proceduralTextures';
 import type { AutoRoomType } from '../utils/autoFurnish';
 
 const CHAIR_CATALOG_ITEM = (rawCatalog as FurnitureCatalogItem[]).find(
   (c) => c.tipoGeometria === 'chair'
+);
+const GARDEN_CHAIR_CATALOG_ITEM = (rawCatalog as FurnitureCatalogItem[]).find(
+  (c) => c.tipoGeometria === 'garden_chair'
 );
 
 const STORAGE_KEY = 'piantestudio_project_v1';
@@ -54,6 +65,7 @@ export const DEFAULT_CALIBRATION: CalibrationData = {
 export const DEFAULT_RENDER_SETTINGS: RenderSettings = {
   timeOfDay: 11.5,
   cameraMode: 'dollhouse',
+  levelViewMode3D: 'all',
   floorTexture: 'parquet',
   floorColor: DEFAULT_FLOOR_COLORS.parquet,
   wallColor: '#f5f2eb',
@@ -68,9 +80,23 @@ export const DEFAULT_RENDER_SETTINGS: RenderSettings = {
 };
 
 export function createEmptyProject(): ProjectData {
+  const groundLevel: FloorLevel = {
+    id: 'level_0',
+    name: 'Piano Terra',
+    order: 0,
+    floorHeight: 2.7,
+    slabThickness: 0.25,
+    floorplan: null,
+    calibration: { ...DEFAULT_CALIBRATION },
+    walls: [],
+    openings: [],
+    furniture: [],
+  };
   return {
     name: 'Nuovo Progetto',
-    version: '1.0',
+    version: '2.0',
+    levels: [groundLevel],
+    activeLevelId: groundLevel.id,
     floorplan: null,
     calibration: { ...DEFAULT_CALIBRATION },
     walls: [],
@@ -81,23 +107,24 @@ export function createEmptyProject(): ProjectData {
 }
 
 function cloneProject(p: ProjectData): ProjectData {
-  // Evita di duplicare con JSON.stringify l'intera stringa base64 della piantina a ogni singolo click!
+  const normalized = ensureProjectLevels(p);
   return {
-    ...p,
-    floorplan: p.floorplan ? { ...p.floorplan } : null,
+    ...normalized,
+    levels: (normalized.levels ?? []).map(cloneFloorLevel),
+    floorplan: normalized.floorplan ? { ...normalized.floorplan } : null,
     calibration: {
-      ...p.calibration,
-      pointA: p.calibration.pointA ? { ...p.calibration.pointA } : null,
-      pointB: p.calibration.pointB ? { ...p.calibration.pointB } : null,
+      ...normalized.calibration,
+      pointA: normalized.calibration.pointA ? { ...normalized.calibration.pointA } : null,
+      pointB: normalized.calibration.pointB ? { ...normalized.calibration.pointB } : null,
     },
-    walls: p.walls.map((w) => ({
+    walls: normalized.walls.map((w) => ({
       ...w,
       start: { ...w.start },
       end: { ...w.end },
     })),
-    openings: p.openings.map((o) => ({ ...o })),
-    furniture: p.furniture.map((f) => ({ ...f })),
-    renderSettings: { ...p.renderSettings },
+    openings: normalized.openings.map((o) => ({ ...o })),
+    furniture: normalized.furniture.map((f) => ({ ...f })),
+    renderSettings: { ...normalized.renderSettings },
   };
 }
 
@@ -108,7 +135,7 @@ function loadFromStorage(): ProjectData {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return createEmptyProject();
     const parsed = JSON.parse(raw) as Partial<ProjectData>;
-    return {
+    const merged: ProjectData = {
       ...createEmptyProject(),
       ...parsed,
       calibration: { ...DEFAULT_CALIBRATION, ...(parsed.calibration ?? {}) },
@@ -116,7 +143,23 @@ function loadFromStorage(): ProjectData {
       walls: Array.isArray(parsed.walls) ? parsed.walls : [],
       openings: Array.isArray(parsed.openings) ? parsed.openings : [],
       furniture: Array.isArray(parsed.furniture) ? parsed.furniture : [],
+      levels: Array.isArray(parsed.levels) && parsed.levels.length > 0 ? parsed.levels : undefined,
+      activeLevelId: typeof parsed.activeLevelId === 'string' ? parsed.activeLevelId : undefined,
     };
+    const normalized = ensureProjectLevels(merged);
+    const active =
+      normalized.levels?.find((l) => l.id === normalized.activeLevelId) ?? normalized.levels?.[0];
+    if (active) {
+      return {
+        ...normalized,
+        floorplan: active.floorplan,
+        calibration: { ...DEFAULT_CALIBRATION, ...active.calibration },
+        walls: active.walls,
+        openings: active.openings,
+        furniture: active.furniture,
+      };
+    }
+    return normalized;
   } catch {
     return createEmptyProject();
   }
@@ -133,7 +176,11 @@ function persistToStorage(project: ProjectData): void {
     } catch {
       // Se l'immagine è molto grande per localStorage, salva almeno la geometria senza dataUrl
       try {
-        const slim: ProjectData = { ...project, floorplan: null };
+        const slim: ProjectData = {
+          ...project,
+          floorplan: null,
+          levels: project.levels?.map((l) => ({ ...l, floorplan: null })),
+        };
         localStorage.setItem(STORAGE_KEY, JSON.stringify(slim));
       } catch {
         // Ignora errori quota localStorage
@@ -194,6 +241,8 @@ interface ProjectStore {
   showShortcutsModal: boolean;
   showCropModal: boolean;
   selectedRoomId3D: string | null;
+  /** Mostra la traccia semi-trasparente (Ghost / carta lucida) del piano adiacente nell'editor 2D */
+  showGhostLevel: boolean;
 
   // Azioni UI
   setStep: (step: WizardStep) => void;
@@ -213,8 +262,17 @@ interface ProjectStore {
   setShowShortcutsModal: (v: boolean) => void;
   setShowCropModal: (v: boolean) => void;
   setSelectedRoomId3D: (roomId: string | null) => void;
+  setShowGhostLevel: (v: boolean) => void;
   showToast: (text: string, type?: ToastMessage['type']) => void;
   clearToast: () => void;
+
+  // Gestione Multi-Piano (Livelli)
+  setActiveLevel: (levelId: string) => void;
+  addLevel: (position: 'above' | 'below', copyWalls?: boolean) => void;
+  renameLevel: (levelId: string, name: string) => void;
+  updateLevelMeta: (levelId: string, patch: { floorHeight?: number; slabThickness?: number }) => void;
+  copyWallsFromReferenceLevel: () => void;
+  deleteLevel: (levelId: string) => void;
 
   // Azioni Progetto & Cronologia
   setProjectName: (name: string) => void;
@@ -275,6 +333,7 @@ interface ProjectStore {
   // Step 3: Impostazioni 3D
   updateRenderSettings: (patch: Partial<RenderSettings>) => void;
   setCameraMode: (mode: CameraMode3D) => void;
+  setLevelViewMode3D: (mode: LevelViewMode3D) => void;
   setFloorTexture: (tex: FloorTextureType) => void;
   setFloorColor: (color: string) => void;
   setWallColor: (color: string) => void;
@@ -284,10 +343,10 @@ interface ProjectStore {
 const initialProject = loadFromStorage();
 
 export const useProjectStore = create<ProjectStore>((set, get) => {
-  /** Registra lo stato corrente nello stack past e aggiorna project + localStorage */
+  /** Registra lo stato corrente nello stack past e aggiorna project + localStorage (sincronizzando il piano attivo in levels) */
   const commit = (updater: (prev: ProjectData) => ProjectData, recordHistory = true) => {
     set((state) => {
-      const nextProject = updater(state.project);
+      const nextProject = ensureProjectLevels(updater(state.project));
       persistToStorage(nextProject);
       if (!recordHistory) {
         return { project: nextProject };
@@ -332,6 +391,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     showShortcutsModal: false,
     showCropModal: false,
     selectedRoomId3D: null,
+    showGhostLevel: true,
 
     setStep: (step) => {
       set((state) => {
@@ -379,10 +439,188 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     setShowShortcutsModal: (showShortcutsModal) => set({ showShortcutsModal }),
     setShowCropModal: (showCropModal) => set({ showCropModal }),
     setSelectedRoomId3D: (selectedRoomId3D) => set({ selectedRoomId3D }),
+    setShowGhostLevel: (showGhostLevel) => set({ showGhostLevel }),
 
     showToast: (text, type = 'info') =>
       set({ toast: { id: generateId('toast'), text, type } }),
     clearToast: () => set({ toast: null }),
+
+    // --- GESTIONE MULTI-PIANO ---
+    setActiveLevel: (levelId) => {
+      const current = ensureProjectLevels(get().project);
+      const target = current.levels?.find((l) => l.id === levelId);
+      if (!target || levelId === current.activeLevelId) return;
+      const next: ProjectData = {
+        ...current,
+        activeLevelId: target.id,
+        floorplan: target.floorplan,
+        calibration: { ...DEFAULT_CALIBRATION, ...target.calibration },
+        walls: target.walls,
+        openings: target.openings,
+        furniture: target.furniture,
+      };
+      persistToStorage(next);
+      set({
+        project: next,
+        selectedWallId: null,
+        selectedOpeningId: null,
+        selectedFurnitureIds: [],
+        selectedRoomId3D: null,
+        autoFurnishMode: null,
+      });
+    },
+
+    addLevel: (position, copyWalls = false) => {
+      const current = ensureProjectLevels(get().project);
+      const levels = current.levels ?? [];
+      const orders = levels.map((l) => l.order);
+      const nextOrder =
+        position === 'above' ? Math.max(...orders, 0) + 1 : Math.min(...orders, 0) - 1;
+      const newId = generateId('lvl');
+      const newName = defaultLevelName(nextOrder);
+      const active = levels.find((l) => l.id === current.activeLevelId) ?? levels[0];
+      const copiedWalls =
+        copyWalls && active
+          ? active.walls
+              .filter((w) => !w.demolished)
+              .map((w) => ({
+                ...w,
+                id: generateId('wall'),
+                start: { ...w.start },
+                end: { ...w.end },
+              }))
+          : [];
+
+      const newLevel: FloorLevel = {
+        id: newId,
+        name: newName,
+        order: nextOrder,
+        floorHeight: get().defaultWallHeight,
+        slabThickness: 0.25,
+        floorplan: null,
+        calibration: {
+          ...DEFAULT_CALIBRATION,
+          pixelsPerMeter: active?.calibration.pixelsPerMeter || 100,
+          isCalibrated: Boolean(active?.calibration.isCalibrated),
+        },
+        walls: copiedWalls,
+        openings: [],
+        furniture: [],
+      };
+
+      commit((p) => {
+        const synced = ensureProjectLevels(p);
+        return {
+          ...synced,
+          levels: [...(synced.levels ?? []), newLevel],
+          activeLevelId: newId,
+          floorplan: newLevel.floorplan,
+          calibration: newLevel.calibration,
+          walls: newLevel.walls,
+          openings: [],
+          furniture: [],
+        };
+      });
+      set({
+        selectedWallId: null,
+        selectedOpeningId: null,
+        selectedFurnitureIds: [],
+        selectedRoomId3D: null,
+        showGhostLevel: true,
+      });
+      get().showToast(
+        `Creato "${newName}"! Usa "Ghost piano" o "Copia muri" per allinearlo al piano adiacente.`,
+        'success'
+      );
+    },
+
+    renameLevel: (levelId, name) => {
+      const clean = name.trim();
+      if (!clean) return;
+      commit((p) => {
+        const synced = ensureProjectLevels(p);
+        return {
+          ...synced,
+          levels: (synced.levels ?? []).map((l) =>
+            l.id === levelId ? { ...l, name: clean } : l
+          ),
+        };
+      });
+    },
+
+    updateLevelMeta: (levelId, patch) => {
+      commit((p) => {
+        const synced = ensureProjectLevels(p);
+        return {
+          ...synced,
+          levels: (synced.levels ?? []).map((l) =>
+            l.id === levelId ? { ...l, ...patch } : l
+          ),
+        };
+      });
+    },
+
+    copyWallsFromReferenceLevel: () => {
+      const current = ensureProjectLevels(get().project);
+      const ordered = getOrderedLevelsWithElevation(current);
+      const idx = ordered.findIndex((l) => l.id === current.activeLevelId);
+      if (idx === -1 || ordered.length <= 1) return;
+      const refLevel = idx > 0 ? ordered[idx - 1] : ordered[1];
+      if (!refLevel) return;
+      const sourceWalls = refLevel.walls.filter((w) => !w.demolished);
+      if (sourceWalls.length === 0) {
+        get().showToast(`"${refLevel.name}" non ha muri attivi da copiare.`, 'info');
+        return;
+      }
+      const clonedWalls = sourceWalls.map((w) => ({
+        ...w,
+        id: generateId('wall'),
+        start: { ...w.start },
+        end: { ...w.end },
+      }));
+      commit((p) => ({
+        ...p,
+        walls: [...p.walls, ...clonedWalls],
+      }));
+      get().showToast(
+        `Copiati ${clonedWalls.length} muri da "${refLevel.name}" sul piano attivo!`,
+        'success'
+      );
+    },
+
+    deleteLevel: (levelId) => {
+      const current = ensureProjectLevels(get().project);
+      const levels = current.levels ?? [];
+      if (levels.length <= 1) return;
+      const target = levels.find((l) => l.id === levelId);
+      const remaining = levels.filter((l) => l.id !== levelId);
+      const nextActive =
+        remaining.find((l) => l.order === 0) ?? remaining[0];
+      commit((p) => {
+        const synced = ensureProjectLevels(p);
+        const kept = (synced.levels ?? []).filter((l) => l.id !== levelId);
+        const fallback = kept.find((l) => l.id === nextActive.id) ?? kept[0];
+        return {
+          ...synced,
+          levels: kept,
+          activeLevelId: fallback.id,
+          floorplan: fallback.floorplan,
+          calibration: fallback.calibration,
+          walls: fallback.walls,
+          openings: fallback.openings,
+          furniture: fallback.furniture,
+        };
+      });
+      set({
+        selectedWallId: null,
+        selectedOpeningId: null,
+        selectedFurnitureIds: [],
+        selectedRoomId3D: null,
+      });
+      if (target) {
+        get().showToast(`Piano "${target.name}" eliminato (Ctrl+Z per ripristinare)`, 'info');
+      }
+    },
 
     setProjectName: (name) => commit((p) => ({ ...p, name }), false),
 
@@ -448,25 +686,45 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     importProjectJson: (jsonText) => {
       try {
         const parsed = JSON.parse(jsonText) as Partial<ProjectData>;
-        if (!parsed || !Array.isArray(parsed.walls)) {
+        if (!parsed || (!Array.isArray(parsed.walls) && !Array.isArray(parsed.levels))) {
           throw new Error('Formato file progetto non valido.');
         }
-        const merged: ProjectData = {
+        const rawMerged: ProjectData = {
           ...createEmptyProject(),
           ...parsed,
           calibration: { ...DEFAULT_CALIBRATION, ...(parsed.calibration ?? {}) },
           renderSettings: { ...DEFAULT_RENDER_SETTINGS, ...(parsed.renderSettings ?? {}) },
-          walls: parsed.walls,
+          walls: Array.isArray(parsed.walls) ? parsed.walls : [],
           openings: Array.isArray(parsed.openings) ? parsed.openings : [],
           furniture: Array.isArray(parsed.furniture) ? parsed.furniture : [],
+          levels: Array.isArray(parsed.levels) && parsed.levels.length > 0 ? parsed.levels : undefined,
+          activeLevelId: typeof parsed.activeLevelId === 'string' ? parsed.activeLevelId : undefined,
         };
+        const normalized = ensureProjectLevels(rawMerged);
+        const active =
+          normalized.levels?.find((l) => l.id === normalized.activeLevelId) ?? normalized.levels?.[0];
+        const merged: ProjectData = active
+          ? {
+              ...normalized,
+              floorplan: active.floorplan,
+              calibration: { ...DEFAULT_CALIBRATION, ...active.calibration },
+              walls: active.walls,
+              openings: active.openings,
+              furniture: active.furniture,
+            }
+          : normalized;
         commit(() => merged, true);
         set({
           selectedWallId: null,
           selectedOpeningId: null,
           selectedFurnitureIds: [],
+          selectedRoomId3D: null,
         });
-        get().showToast(`Progetto "${merged.name}" importato`, 'success');
+        const lvlCount = merged.levels?.length ?? 1;
+        get().showToast(
+          `Progetto "${merged.name}" importato (${lvlCount} ${lvlCount === 1 ? 'piano' : 'piani'})`,
+          'success'
+        );
         return true;
       } catch {
         get().showToast('Impossibile importare il file JSON selezionato', 'error');
@@ -880,15 +1138,19 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
 
       const added: Furniture[] = [furn];
 
-      // Quando si aggiunge un tavolo da pranzo (rettangolare o rotondo), inserisci automaticamente le 4 sedie attorno
-      if (
-        (item.tipoGeometria === 'dining_table' ||
-          item.tipoGeometria === 'dining_table_round') &&
-        CHAIR_CATALOG_ITEM
-      ) {
-        const cw = CHAIR_CATALOG_ITEM.dimensioni.width / 100;
-        const cd = CHAIR_CATALOG_ITEM.dimensioni.depth / 100;
-        const ch = CHAIR_CATALOG_ITEM.dimensioni.height / 100;
+      // Quando si aggiunge un tavolo da pranzo o da esterno, inserisci automaticamente le 4 sedie attorno
+      const autoChairItem =
+        item.tipoGeometria === 'garden_table'
+          ? GARDEN_CHAIR_CATALOG_ITEM
+          : item.tipoGeometria === 'dining_table' ||
+              item.tipoGeometria === 'dining_table_round'
+            ? CHAIR_CATALOG_ITEM
+            : undefined;
+
+      if (autoChairItem) {
+        const cw = autoChairItem.dimensioni.width / 100;
+        const cd = autoChairItem.dimensioni.depth / 100;
+        const ch = autoChairItem.dimensioni.height / 100;
         const gap = 0.04; // 4 cm di luce per evitare falsi avvisi di sovrapposizione
 
         const chairPlacements: Array<{ cx: number; cy: number; rot: number }> =
@@ -903,7 +1165,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
                 ];
               })()
             : (() => {
-                const offsetX = Math.max(cw * 0.65, Math.min(0.42, furn.width * 0.26));
+                const offsetX = Math.max(cw * 0.65, Math.min(0.46, furn.width * 0.26));
                 const offsetY = furn.depth / 2 + cd / 2 + gap;
                 return [
                   { cx: x - offsetX, cy: y - offsetY, rot: 0 },
@@ -916,19 +1178,19 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         for (const p of chairPlacements) {
           added.push({
             id: generateId('furn'),
-            catalogId: CHAIR_CATALOG_ITEM.id,
-            name: CHAIR_CATALOG_ITEM.nome,
-            category: CHAIR_CATALOG_ITEM.categoria,
-            geometryType: CHAIR_CATALOG_ITEM.tipoGeometria,
+            catalogId: autoChairItem.id,
+            name: autoChairItem.nome,
+            category: autoChairItem.categoria,
+            geometryType: autoChairItem.tipoGeometria,
             x: Number(p.cx.toFixed(3)),
             y: Number(p.cy.toFixed(3)),
             width: cw,
             depth: cd,
             height: ch,
             rotation: p.rot,
-            color: CHAIR_CATALOG_ITEM.coloreDefault,
-            material: CHAIR_CATALOG_ITEM.materialeDefault,
-            customGlbUrl: CHAIR_CATALOG_ITEM.glbUrl,
+            color: autoChairItem.coloreDefault,
+            material: autoChairItem.materialeDefault,
+            customGlbUrl: autoChairItem.glbUrl,
           });
         }
       }
@@ -1119,6 +1381,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     },
 
     setCameraMode: (cameraMode) => get().updateRenderSettings({ cameraMode }),
+    setLevelViewMode3D: (levelViewMode3D) => get().updateRenderSettings({ levelViewMode3D }),
     setFloorTexture: (floorTexture) =>
       get().updateRenderSettings({
         floorTexture,

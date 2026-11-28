@@ -32,6 +32,7 @@ import {
   PAINT_TYPE_PRESETS,
   PIPE_MATERIAL_LABELS,
   buildMepCsv,
+  estimateBuildingMultiLevel,
   estimateMepAndPaint,
   getDefaultServicePoints,
   type CeiLevel,
@@ -61,6 +62,7 @@ export const MepEstimatorView: React.FC<MepEstimatorViewProps> = ({
 }) => {
   const {
     project,
+    setActiveLevel,
     addFurnitureFromCatalog,
     updateFurniture,
     deleteFurnitureIds,
@@ -137,6 +139,11 @@ export const MepEstimatorView: React.FC<MepEstimatorViewProps> = ({
     [project, rooms, config]
   );
 
+  const buildingSummary = useMemo(
+    () => estimateBuildingMultiLevel(project, config),
+    [project, config]
+  );
+
   // Stato Google Gemini AI (stessa chiave usata nella modale Foto Realistica)
   const [apiKey, setApiKey] = useState(() => {
     try {
@@ -162,7 +169,7 @@ export const MepEstimatorView: React.FC<MepEstimatorViewProps> = ({
   };
 
   const handleExportCsv = () => {
-    const csv = buildMepCsv(estimate, project.name || 'PianteStudio');
+    const csv = buildMepCsv(estimate, project.name || 'PianteStudio', buildingSummary);
     const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -238,7 +245,7 @@ export const MepEstimatorView: React.FC<MepEstimatorViewProps> = ({
       <p style="font-size:12px">Acqua fredda Ø16: <strong>${estimate.plumbing.coldBranchMeters} m</strong> • Acqua calda Ø16: <strong>${estimate.plumbing.hotBranchMeters} m</strong> • Dorsale Ø20: <strong>${estimate.plumbing.mainSupplyMeters} m</strong> • Scarichi Ø40/50: <strong>${estimate.plumbing.drain40_50Meters} m</strong> • Scarichi Ø110: <strong>${estimate.plumbing.drain110Meters} m</strong></p>
       ${fixtureRows ? `<table><thead><tr><th>Utenza</th><th>Stanza</th><th>Fredda</th><th>Calda</th><th>Scarico</th></tr></thead><tbody>${fixtureRows}</tbody></table>` : '<p style="font-size:12px">Nessun sanitario/punto acqua posizionato in pianta.</p>'}
       <h2>2B. Riscaldamento & Climatizzazione (${estimate.hvac.activeGeneratorSummary})</h2>
-      <p style="font-size:12px">Tubo riscaldamento/idronico (A+R): <strong>${estimate.hvac.heatingWaterPipeMeters} m</strong> (${estimate.hvac.heatingWaterPipeLabel}) • Dorsale PdC Monoblocco Ø26: <strong>${estimate.hvac.monoblocPrimaryPipeMeters} m</strong> • Rame frigo coibentato 1/4"+3/8": <strong>${estimate.hvac.refrigerantCopperPairMeters} m</strong> • Condensa Ø20: <strong>${estimate.hvac.condensateDrainMeters} m</strong> • Tubo Gas UNI 7129: <strong>${estimate.hvac.gasPipeMeters} m</strong> • Scarico fumi: <strong>${estimate.hvac.fluePipeMeters} m</strong> (${estimate.hvac.fluePipeLabel})</p>
+      <p style="font-size:12px">Tubo riscaldamento/idronico (A+R): <strong>${estimate.hvac.heatingWaterPipeMeters} m</strong> (${estimate.hvac.heatingWaterPipeLabel}) • Dorsale primaria Ø${estimate.hvac.primaryTrunkDiameterMm} mm: <strong>${estimate.hvac.primaryTrunkPipeMeters} m</strong> • Rame frigo coibentato 1/4"+3/8": <strong>${estimate.hvac.refrigerantCopperPairMeters} m</strong> • Condensa Ø20: <strong>${estimate.hvac.condensateDrainMeters} m</strong> • Tubo Gas UNI 7129: <strong>${estimate.hvac.gasPipeMeters} m</strong> • Scarico fumi: <strong>${estimate.hvac.fluePipeMeters} m</strong> (${estimate.hvac.fluePipeLabel})</p>
       ${hvacRows ? `<table><thead><tr><th>Terminale</th><th>Stanza</th><th>Tipo tubo</th><th>Lunghezza</th><th>Condensa</th></tr></thead><tbody>${hvacRows}</tbody></table>` : ''}
       <h2>3. Pittura Pareti (${PAINT_TYPE_PRESETS[config.paintType].label})</h2>
       <p style="font-size:12px">Pareti lorde: ${estimate.paint.grossWallSqm} m² • Aperture sottratte: -${estimate.paint.openingsSubtractedSqm} m² • Pareti nette: <strong>${estimate.paint.netWallSqm} m²</strong> • Soffitto: <strong>${estimate.paint.ceilingSqm} m²</strong> • Totale: <strong>${estimate.paint.totalSurfaceSqm} m²</strong> (${config.coats} mani)<br/>
@@ -295,7 +302,7 @@ export const MepEstimatorView: React.FC<MepEstimatorViewProps> = ({
       `RISCALDAMENTO & CLIMATIZZAZIONE (${estimate.hvac.activeGeneratorSummary}):`,
       `- Fluido split: ${estimate.hvac.splitFluid === 'water' ? 'Acqua (idronico/monoblocco)' : 'Gas refrigerante (splittata)'}`,
       `- Tubo riscaldamento/idronico (A+R): ${estimate.hvac.heatingWaterPipeMeters} m (${estimate.hvac.heatingWaterPipeLabel})`,
-      `- Dorsale primaria PdC Monoblocco Ø26: ${estimate.hvac.monoblocPrimaryPipeMeters} m`,
+      `- Dorsale primaria Ø${estimate.hvac.primaryTrunkDiameterMm} mm (A+R): ${estimate.hvac.primaryTrunkPipeMeters} m`,
       `- Rame frigorifero coibentato (coppia 1/4" + 3/8"): ${estimate.hvac.refrigerantCopperPairMeters} m, condensa Ø20: ${estimate.hvac.condensateDrainMeters} m, cavo 4G1,5: ${estimate.hvac.commCable4g15Meters} m`,
       `- Tubo Gas UNI 7129: ${estimate.hvac.gasPipeMeters} m, Fumi: ${estimate.hvac.fluePipeMeters} m (${estimate.hvac.fluePipeLabel})`,
       estimate.hvac.terminals.length > 0
@@ -669,6 +676,126 @@ export const MepEstimatorView: React.FC<MepEstimatorViewProps> = ({
           </div>
         </div>
 
+        {/* Riepilogo Cumulativo Edificio Multi-Piano + Colonne Montanti Verticali */}
+        {buildingSummary.levelCount > 1 && (
+          <section className="p-4 md:p-5 rounded-2xl bg-indigo-50/60 dark:bg-indigo-950/25 border border-indigo-200 dark:border-indigo-800/80 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-bold text-indigo-950 dark:text-indigo-100">
+                  Riepilogo Edificio Multi-Piano ({buildingSummary.levelCount} livelli + Colonne Montanti)
+                </h2>
+                <p className="text-[11px] text-indigo-700/80 dark:text-indigo-300/80">
+                  Clicca un piano nella tabella (o nella barra Livelli in alto) per cambiare lo schema dettagliato qui sotto.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800 font-mono">
+                  Montante 6 mm²: <strong>{buildingSummary.verticalRisers.electricRiser6mmM} m</strong> ({buildingSummary.verticalRisers.subPanelsCount} sottoquadri)
+                </span>
+                {buildingSummary.verticalRisers.waterRiser26M > 0 && (
+                  <span className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-sky-200 dark:border-sky-800 font-mono">
+                    Colonna H₂O Ø26: <strong>{buildingSummary.verticalRisers.waterRiser26M} m</strong>
+                  </span>
+                )}
+                {buildingSummary.verticalRisers.drainStack110M > 0 && (
+                  <span className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono">
+                    Colonna Scarico Ø110: <strong>{buildingSummary.verticalRisers.drainStack110M} m</strong>
+                  </span>
+                )}
+                {buildingSummary.verticalRisers.heatingRiserM > 0 && (
+                  <span className="px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-800 font-mono">
+                    Montante Termo A+R: <strong>{buildingSummary.verticalRisers.heatingRiserM} m</strong>
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-xs border-collapse bg-white dark:bg-slate-900 rounded-xl overflow-hidden">
+                <thead>
+                  <tr className="bg-indigo-100/70 dark:bg-indigo-950/60 text-indigo-900 dark:text-indigo-200">
+                    <th className="py-2 px-3 text-left">Piano</th>
+                    <th className="py-2 px-3 text-right">Quota</th>
+                    <th className="py-2 px-3 text-right">Area</th>
+                    <th className="py-2 px-3 text-center">Luci / Prese</th>
+                    <th className="py-2 px-3 text-right">Cavi</th>
+                    <th className="py-2 px-3 text-right">Acqua / Scar.</th>
+                    <th className="py-2 px-3 text-right">Termo H₂O</th>
+                    <th className="py-2 px-3 text-right">Vernice</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {buildingSummary.perLevel.map((lvl) => {
+                    const isCurrent = lvl.levelId === project.activeLevelId;
+                    return (
+                      <tr
+                        key={lvl.levelId}
+                        onClick={() => setActiveLevel(lvl.levelId)}
+                        className={`cursor-pointer transition-colors ${
+                          isCurrent
+                            ? 'bg-indigo-50/90 dark:bg-indigo-950/40 font-semibold'
+                            : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
+                        }`}
+                      >
+                        <td className="py-2 px-3 text-slate-900 dark:text-white flex items-center gap-1.5">
+                          <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-900/70 text-indigo-700 dark:text-indigo-200 font-mono text-[10px] font-bold">
+                            {lvl.shortCode}
+                          </span>
+                          <span>{lvl.levelName}</span>
+                          {isCurrent && (
+                            <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-indigo-600 text-white">
+                              Attivo
+                            </span>
+                          )}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono text-slate-500">
+                          {lvl.elevationY >= 0 ? '+' : ''}
+                          {lvl.elevationY.toFixed(2)} m
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono">{lvl.areaSqm} m²</td>
+                        <td className="py-2 px-3 text-center font-mono">
+                          {lvl.lightPoints} / {lvl.outlets}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono">{lvl.cableMeters} m</td>
+                        <td className="py-2 px-3 text-right font-mono">
+                          {lvl.waterSupplyMeters}m / {lvl.drainMeters}m
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono">{lvl.hvacWaterMeters} m</td>
+                        <td className="py-2 px-3 text-right font-mono">{lvl.paintKg} kg</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t-2 border-indigo-200 dark:border-indigo-800 bg-indigo-50/70 dark:bg-indigo-950/50 font-bold text-indigo-950 dark:text-white">
+                    <td className="py-2 px-3" colSpan={2}>
+                      TOTALE EDIFICIO (+ Montanti verticali)
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono">
+                      {buildingSummary.totals.areaSqm} m²
+                    </td>
+                    <td className="py-2 px-3 text-center font-mono">
+                      {buildingSummary.totals.lightPoints} / {buildingSummary.totals.outlets}
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono">
+                      {buildingSummary.totals.cableMeters} m
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono">
+                      {buildingSummary.totals.waterSupplyMeters}m / {buildingSummary.totals.drainMeters}m
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono">
+                      {buildingSummary.totals.hvacWaterMeters} m
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono">
+                      {buildingSummary.totals.paintKg} kg
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </section>
+        )}
+
         {/* Grande Schema Piantina Impianti interattivo (Acqua, Luce, Riscaldamento, Collettori e Dorsali) */}
         {activeWalls.length > 0 && (showElectrical || showPlumbing || showHvac) && (
           <MepBlueprintCanvas
@@ -807,10 +934,30 @@ export const MepEstimatorView: React.FC<MepEstimatorViewProps> = ({
               </div>
             </div>
 
+            {/* Verifica coerenza calcoli ↔ disegno */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
+              {estimate.electrical.checks.map((chk, idx) => (
+                <div
+                  key={idx}
+                  className={`p-2.5 rounded-xl border flex items-start gap-2 ${
+                    chk.ok
+                      ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+                      : 'bg-red-50 dark:bg-red-950/30 border-red-200 dark:border-red-800 text-red-900 dark:text-red-200'
+                  }`}
+                >
+                  <Check className="w-3.5 h-3.5 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+                  <div>
+                    <div className="font-semibold">{chk.label}</div>
+                    <div className="opacity-80 leading-snug">{chk.detail}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
             {/* Dettaglio punti luce e prese per singola stanza */}
             <div className="overflow-x-auto pt-1">
               <div className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-                Dettaglio Punti Luce e Prese per Stanza
+                Dettaglio Punti Luce, Prese e Cavi per Stanza (allineato 1:1 al disegno)
               </div>
               <table className="w-full text-xs border-collapse">
                 <thead>
@@ -820,7 +967,8 @@ export const MepEstimatorView: React.FC<MepEstimatorViewProps> = ({
                     <th className="py-2 px-3 text-center">Punti luce</th>
                     <th className="py-2 px-3 text-center">Prese 10/16A</th>
                     <th className="py-2 px-3 text-center">Prese dedicate</th>
-                    <th className="py-2 px-3 text-center rounded-r-lg">TV / Dati</th>
+                    <th className="py-2 px-3 text-center">TV / Dati</th>
+                    <th className="py-2 px-3 text-right rounded-r-lg">Cavi 1,5 / 2,5 / 4 mm²</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -830,23 +978,47 @@ export const MepEstimatorView: React.FC<MepEstimatorViewProps> = ({
                         {r.roomName}
                       </td>
                       <td className="py-2 px-3 text-right font-mono text-slate-500">
-                        {r.areaSqm} m²
+                        {r.areaSqm > 0 ? `${r.areaSqm} m²` : 'Esterno'}
                       </td>
-                      <td className="py-2 px-3 text-center font-mono font-semibold">
+                      <td className="py-2 px-3 text-center font-mono font-semibold text-amber-700 dark:text-amber-300">
                         {r.lightPoints}
                       </td>
-                      <td className="py-2 px-3 text-center font-mono font-semibold">
+                      <td className="py-2 px-3 text-center font-mono font-semibold text-orange-700 dark:text-orange-300">
                         {r.standardOutlets}
                       </td>
-                      <td className="py-2 px-3 text-center font-mono">
+                      <td className="py-2 px-3 text-center font-mono font-semibold text-purple-700 dark:text-purple-300">
                         {r.dedicatedOutlets}
                       </td>
-                      <td className="py-2 px-3 text-center font-mono text-slate-500">
+                      <td className="py-2 px-3 text-center font-mono text-teal-700 dark:text-teal-300">
                         {r.tvDataPoints}
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono text-[11px] text-slate-600 dark:text-slate-300">
+                        {r.cable15M}m / {r.cable25M}m{r.cable40M > 0 ? ` / ${r.cable40M}m` : ''}
                       </td>
                     </tr>
                   ))}
                 </tbody>
+                <tfoot>
+                  <tr className="border-t-2 border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/50 font-bold text-slate-900 dark:text-white">
+                    <td className="py-2 px-3">TOTALE IMPIANTO</td>
+                    <td className="py-2 px-3 text-right font-mono">{estimate.totalFloorAreaSqm} m²</td>
+                    <td className="py-2 px-3 text-center font-mono text-amber-700 dark:text-amber-300">
+                      {estimate.electrical.totalLightPoints}
+                    </td>
+                    <td className="py-2 px-3 text-center font-mono text-orange-700 dark:text-orange-300">
+                      {estimate.electrical.totalStandardOutlets}
+                    </td>
+                    <td className="py-2 px-3 text-center font-mono text-purple-700 dark:text-purple-300">
+                      {estimate.electrical.totalDedicatedOutlets}
+                    </td>
+                    <td className="py-2 px-3 text-center font-mono text-teal-700 dark:text-teal-300">
+                      {estimate.electrical.totalTvDataPoints}
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono text-[11px]">
+                      {estimate.electrical.totalCableMeters} m tot. (incl. 6 mm²)
+                    </td>
+                  </tr>
+                </tfoot>
               </table>
             </div>
           </section>
@@ -929,9 +1101,15 @@ export const MepEstimatorView: React.FC<MepEstimatorViewProps> = ({
                     </div>
                   </div>
                   <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
-                    <div className="text-[11px] text-slate-500">Dorsale Ø20</div>
+                    <div className="text-[11px] text-slate-500">Dorsale Ø20/26</div>
                     <div className="text-base font-bold font-mono text-slate-900 dark:text-white">
                       {estimate.plumbing.mainSupplyMeters} m
+                    </div>
+                    <div className="text-[10px] text-slate-400">
+                      Ingr. {estimate.plumbing.intakeSupplyMeters}m
+                      {estimate.plumbing.generatorToWaterManifoldMeters > 0
+                        ? ` + ACS ${estimate.plumbing.generatorToWaterManifoldMeters}m`
+                        : ''}
                     </div>
                   </div>
                   <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
@@ -948,6 +1126,30 @@ export const MepEstimatorView: React.FC<MepEstimatorViewProps> = ({
                   </div>
                 </div>
 
+                {/* Verifica coerenza calcoli ↔ disegno idraulico */}
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
+                  {estimate.plumbing.checks.map((chk, idx) => (
+                    <div
+                      key={idx}
+                      className={`p-2.5 rounded-xl border flex items-start gap-2 ${
+                        chk.ok
+                          ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+                          : 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+                      }`}
+                    >
+                      {chk.ok ? (
+                        <Check className="w-3.5 h-3.5 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+                      ) : (
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                      )}
+                      <div>
+                        <div className="font-semibold">{chk.label}</div>
+                        <div className="opacity-80 leading-snug">{chk.detail}</div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
                 <div className="text-xs text-slate-500 dark:text-slate-400">
                   Collettore consigliato: <strong>{estimate.plumbing.manifoldWaysCold} vie fredda</strong> +{' '}
                   <strong>{estimate.plumbing.manifoldWaysHot} vie calda</strong> • Raccordi/curve/terminali stimati:{' '}
@@ -960,9 +1162,10 @@ export const MepEstimatorView: React.FC<MepEstimatorViewProps> = ({
                       <tr className="bg-slate-50 dark:bg-slate-800/70 text-slate-500">
                         <th className="py-2 px-3 text-left rounded-l-lg">Utenza idrica</th>
                         <th className="py-2 px-3 text-left">Stanza</th>
+                        <th className="py-2 px-3 text-center">Vie (F/C)</th>
                         <th className="py-2 px-3 text-right">Dist. collettore</th>
-                        <th className="py-2 px-3 text-right">Fredda</th>
-                        <th className="py-2 px-3 text-right">Calda</th>
+                        <th className="py-2 px-3 text-right">Fredda Ø16</th>
+                        <th className="py-2 px-3 text-right">Calda Ø16</th>
                         <th className="py-2 px-3 text-right rounded-r-lg">Scarico</th>
                       </tr>
                     </thead>
@@ -973,6 +1176,9 @@ export const MepEstimatorView: React.FC<MepEstimatorViewProps> = ({
                             {fx.name}
                           </td>
                           <td className="py-2 px-3 text-slate-500">{fx.roomName}</td>
+                          <td className="py-2 px-3 text-center font-mono text-[11px] text-slate-500">
+                            {fx.waysCold}/{fx.waysHot}
+                          </td>
                           <td className="py-2 px-3 text-right font-mono text-slate-500">
                             {fx.distanceFromManifoldM} m
                           </td>
@@ -988,6 +1194,28 @@ export const MepEstimatorView: React.FC<MepEstimatorViewProps> = ({
                         </tr>
                       ))}
                     </tbody>
+                    <tfoot>
+                      <tr className="border-t-2 border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/50 font-bold text-slate-900 dark:text-white">
+                        <td className="py-2 px-3" colSpan={2}>
+                          TOTALE DIRAMAZIONI ({estimate.plumbing.fixtures.length} utenze)
+                        </td>
+                        <td className="py-2 px-3 text-center font-mono text-[11px]">
+                          {estimate.plumbing.manifoldWaysCold}/{estimate.plumbing.manifoldWaysHot}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono text-[11px] text-slate-500">
+                          + Dorsale {estimate.plumbing.mainSupplyMeters} m
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono text-sky-700 dark:text-sky-300">
+                          {estimate.plumbing.coldBranchMeters} m
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono text-rose-600 dark:text-rose-400">
+                          {estimate.plumbing.hotBranchMeters} m
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono">
+                          {estimate.plumbing.totalDrainMeters} m
+                        </td>
+                      </tr>
+                    </tfoot>
                   </table>
                 </div>
               </>
@@ -1133,13 +1361,39 @@ export const MepEstimatorView: React.FC<MepEstimatorViewProps> = ({
                   {estimate.hvac.fluePipeMeters > 0 ? `${estimate.hvac.fluePipeMeters} m` : '—'}
                 </div>
                 <div className="text-[10px] text-slate-400 truncate" title={estimate.hvac.fluePipeLabel}>
-                  {estimate.hvac.hasBoilerPellet
-                    ? 'Inox Ø80 (Pellet)'
-                    : estimate.hvac.hasBoilerGas
-                      ? 'Coassiale Ø60/100'
-                      : 'Nessuna'}
+                  {[
+                    estimate.hvac.hasBoilerPellet ? 'Pellet Ø80' : null,
+                    estimate.hvac.hasBoilerGas ? 'Gas Ø60/100' : null,
+                    estimate.hvac.woodFireplaceCount > 0 ? 'Camino Ø180' : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' + ') || 'Nessuna'}
                 </div>
               </div>
+            </div>
+
+            {/* Verifica coerenza calcoli ↔ disegno riscaldamento e clima */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
+              {estimate.hvac.checks.map((chk, idx) => (
+                <div
+                  key={idx}
+                  className={`p-2.5 rounded-xl border flex items-start gap-2 ${
+                    chk.ok
+                      ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+                      : 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+                  }`}
+                >
+                  {chk.ok ? (
+                    <Check className="w-3.5 h-3.5 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+                  ) : (
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                  )}
+                  <div>
+                    <div className="font-semibold">{chk.label}</div>
+                    <div className="opacity-80 leading-snug">{chk.detail}</div>
+                  </div>
+                </div>
+              ))}
             </div>
 
             {estimate.hvac.terminals.length === 0 ? (
@@ -1151,10 +1405,7 @@ export const MepEstimatorView: React.FC<MepEstimatorViewProps> = ({
                 {estimate.hvac.radiatorValveKits > 0 && (
                   <div className="text-xs text-slate-500 dark:text-slate-400">
                     Accessori riscaldamento: <strong>{estimate.hvac.radiatorValveKits} kit valvola termostatica + detentore</strong> • Collettore riscaldamento consigliato:{' '}
-                    <strong>
-                      {estimate.hvac.terminals.filter((t) => t.circuitType === 'water').length} vie
-                    </strong>
-                    .
+                    <strong>{estimate.hvac.heatingManifoldWays} vie</strong>.
                   </div>
                 )}
 
@@ -1165,7 +1416,7 @@ export const MepEstimatorView: React.FC<MepEstimatorViewProps> = ({
                         <th className="py-2 px-3 text-left rounded-l-lg">Terminale</th>
                         <th className="py-2 px-3 text-left">Stanza</th>
                         <th className="py-2 px-3 text-left">Tipo tubazione</th>
-                        <th className="py-2 px-3 text-right">Dist. collettore</th>
+                        <th className="py-2 px-3 text-right">Origine / Dist.</th>
                         <th className="py-2 px-3 text-right">Metri tubo</th>
                         <th className="py-2 px-3 text-right rounded-r-lg">Condensa</th>
                       </tr>
@@ -1188,8 +1439,8 @@ export const MepEstimatorView: React.FC<MepEstimatorViewProps> = ({
                               {t.pipeDescription}
                             </span>
                           </td>
-                          <td className="py-2 px-3 text-right font-mono text-slate-500">
-                            {t.distanceM} m
+                          <td className="py-2 px-3 text-right font-mono text-[11px] text-slate-500">
+                            {t.originLabel} ({t.distanceM} m)
                           </td>
                           <td className="py-2 px-3 text-right font-mono font-bold text-slate-900 dark:text-white">
                             {t.pipeMeters} m
@@ -1200,6 +1451,26 @@ export const MepEstimatorView: React.FC<MepEstimatorViewProps> = ({
                         </tr>
                       ))}
                     </tbody>
+                    <tfoot>
+                      <tr className="border-t-2 border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/50 font-bold text-slate-900 dark:text-white">
+                        <td className="py-2 px-3" colSpan={3}>
+                          TOTALE TERMINALI ({estimate.hvac.terminals.length})
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono text-[11px] text-slate-500">
+                          {estimate.hvac.primaryTrunkPipeMeters > 0
+                            ? `+ Dorsale Ø${estimate.hvac.primaryTrunkDiameterMm}: ${estimate.hvac.primaryTrunkPipeMeters} m`
+                            : 'Solo split a gas'}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono">
+                          {estimate.hvac.heatingWaterPipeMeters > 0 && `${estimate.hvac.heatingWaterPipeMeters}m H₂O`}
+                          {estimate.hvac.heatingWaterPipeMeters > 0 && estimate.hvac.refrigerantCopperPairMeters > 0 && ' + '}
+                          {estimate.hvac.refrigerantCopperPairMeters > 0 && `${estimate.hvac.refrigerantCopperPairMeters}m Gas`}
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono">
+                          {estimate.hvac.condensateDrainMeters > 0 ? `${estimate.hvac.condensateDrainMeters} m` : '—'}
+                        </td>
+                      </tr>
+                    </tfoot>
                   </table>
                 </div>
               </>

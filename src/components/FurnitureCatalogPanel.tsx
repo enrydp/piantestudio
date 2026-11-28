@@ -18,6 +18,7 @@ const CATEGORIES: ('Tutte' | FurnitureCategory)[] = [
   'Cucina',
   'Camera',
   'Bagno',
+  'Giardino',
   'Impianti',
   'Scale',
   'Altro',
@@ -62,7 +63,7 @@ export const FurnitureCatalogPanel: React.FC<FurnitureCatalogPanelProps> = ({
           type="text"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Cerca divano, letto, scala..."
+          placeholder="Cerca divano, caminetto, piscina, pergola..."
           className="w-full pl-8 pr-2.5 py-1.5 rounded-lg text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
         />
       </div>

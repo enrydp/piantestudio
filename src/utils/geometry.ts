@@ -227,7 +227,11 @@ export function detectFurnitureCollisions(
     f.geometryType === 'rug' ||
     f.geometryType === 'boiler' ||
     f.geometryType === 'ac_split_high' ||
-    f.geometryType === 'towel_warmer';
+    f.geometryType === 'towel_warmer' ||
+    f.geometryType === 'garden_lawn' ||
+    f.geometryType === 'garden_deck' ||
+    f.geometryType === 'garden_pergola' ||
+    f.geometryType === 'garden_umbrella';
 
   // Controllo sovrapposizione mobile-mobile (esclude tappeti a terra e unità sospese in alto a parete)
   for (let i = 0; i < furniture.length; i++) {

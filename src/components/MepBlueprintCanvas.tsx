@@ -171,16 +171,29 @@ export const MepBlueprintCanvas: React.FC<MepBlueprintCanvasProps> = ({
 
   const baseBounds = useMemo(() => {
     const b = getWallsBounds(activeWalls);
-    const pad = Math.max(0.85, Math.max(b.width, b.height) * 0.09);
+    let minX = b.minX;
+    let maxX = b.maxX;
+    let minY = b.minY;
+    let maxY = b.maxY;
+    for (const f of project.furniture) {
+      const half = Math.max(f.width, f.depth) / 2;
+      minX = Math.min(minX, f.x - half);
+      maxX = Math.max(maxX, f.x + half);
+      minY = Math.min(minY, f.y - half);
+      maxY = Math.max(maxY, f.y + half);
+    }
+    const spanW = Math.max(2, maxX - minX);
+    const spanH = Math.max(2, maxY - minY);
+    const pad = Math.max(0.85, Math.max(spanW, spanH) * 0.09);
     return {
-      minX: b.minX - pad,
-      minY: b.minY - pad,
-      width: Math.max(3, b.width + pad * 2),
-      height: Math.max(3, b.height + pad * 2),
-      centerX: b.centerX,
-      centerY: b.centerY,
+      minX: minX - pad,
+      minY: minY - pad,
+      width: Math.max(3, spanW + pad * 2),
+      height: Math.max(3, spanH + pad * 2),
+      centerX: (minX + maxX) / 2,
+      centerY: (minY + maxY) / 2,
     };
-  }, [activeWalls]);
+  }, [activeWalls, project.furniture]);
 
   // Calcola viewBox zoomato attorno al centro della pianta
   const viewBox = useMemo(() => {
@@ -198,21 +211,11 @@ export const MepBlueprintCanvas: React.FC<MepBlueprintCanvasProps> = ({
   const showWat = layerWater && showPlumbingDefault;
   const showHeat = layerHeating && showHvacDefault;
 
-  // Calcola i punti elettrici dedicati (cucine e generatori)
-  const dedicatedPowerTargets = useMemo(() => {
-    return project.furniture.filter(
-      (f) =>
-        f.geometryType === 'kitchen_linear' ||
-        f.geometryType === 'kitchen_l' ||
-        f.geometryType === 'kitchen_peninsula' ||
-        f.geometryType === 'kitchen_island' ||
-        f.geometryType === 'heat_pump_monobloc' ||
-        f.geometryType === 'heat_pump_split' ||
-        f.geometryType === 'boiler' ||
-        f.geometryType === 'boiler_pellet' ||
-        f.geometryType === 'water_heater'
-    );
-  }, [project.furniture]);
+  // Mappa veloce cassetta di derivazione (CD) e conteggi elettrici per stanza
+  const roomBreakdownMap = useMemo(
+    () => new Map(estimate.electrical.byRoom.map((r) => [r.roomId, r])),
+    [estimate.electrical.byRoom]
+  );
 
   // Boiler acqua calda (Bollitore ACS) se presente in pianta
   const placedWaterHeaters = useMemo(
@@ -405,47 +408,67 @@ export const MepBlueprintCanvas: React.FC<MepBlueprintCanvasProps> = ({
         />
 
         {/* 1. STANZE RILEVATE */}
-        {rooms.map((rm) => (
-          <g key={rm.id}>
-            {rm.floorStrips.map((st, idx) => (
-              <rect
-                key={idx}
-                x={st.x}
-                y={st.y}
-                width={st.width}
-                height={st.height}
-                fill={
-                  rm.kind === 'bagno'
-                    ? 'rgba(14,165,233,0.11)'
-                    : rm.kind === 'cucina' || rm.kind === 'soggiorno_cucina'
-                      ? 'rgba(245,158,11,0.09)'
-                      : 'rgba(148,163,184,0.08)'
-                }
-              />
-            ))}
-            <text
-              x={rm.bounds.centerX}
-              y={rm.bounds.centerY - unitScale * 9}
-              textAnchor="middle"
-              fontSize={unitScale * 9.5}
-              fill="#64748b"
-              fontWeight="700"
-              opacity={0.78}
-            >
-              {rm.name}
-            </text>
-            <text
-              x={rm.bounds.centerX}
-              y={rm.bounds.centerY + unitScale * 1.5}
-              textAnchor="middle"
-              fontSize={unitScale * 6.8}
-              fill="#94a3b8"
-              fontWeight="500"
-            >
-              {rm.areaSqm} m²
-            </text>
-          </g>
-        ))}
+        {rooms.map((rm) => {
+          const elecInfo = roomBreakdownMap.get(rm.id);
+          return (
+            <g key={rm.id}>
+              {rm.floorStrips.map((st, idx) => (
+                <rect
+                  key={idx}
+                  x={st.x}
+                  y={st.y}
+                  width={st.width}
+                  height={st.height}
+                  fill={
+                    rm.kind === 'giardino'
+                      ? 'rgba(34,197,94,0.12)'
+                      : rm.kind === 'bagno'
+                        ? 'rgba(14,165,233,0.11)'
+                        : rm.kind === 'cucina' || rm.kind === 'soggiorno_cucina'
+                          ? 'rgba(245,158,11,0.09)'
+                          : 'rgba(148,163,184,0.08)'
+                  }
+                />
+              ))}
+              <text
+                x={rm.bounds.centerX}
+                y={rm.bounds.centerY - unitScale * 11}
+                textAnchor="middle"
+                fontSize={unitScale * 9.2}
+                fill="#64748b"
+                fontWeight="700"
+                opacity={0.82}
+              >
+                {rm.name}
+              </text>
+              <text
+                x={rm.bounds.centerX}
+                y={rm.bounds.centerY - unitScale * 2}
+                textAnchor="middle"
+                fontSize={unitScale * 6.4}
+                fill="#94a3b8"
+                fontWeight="500"
+              >
+                {rm.areaSqm} m²
+              </text>
+              {showElec && elecInfo && (
+                <text
+                  x={rm.bounds.centerX}
+                  y={rm.bounds.centerY + unitScale * 6.5}
+                  textAnchor="middle"
+                  fontSize={unitScale * 5.6}
+                  fill="#b45309"
+                  fontWeight="700"
+                  opacity={0.9}
+                >
+                  {elecInfo.lightPoints}L • {elecInfo.standardOutlets}P
+                  {elecInfo.dedicatedOutlets > 0 ? ` • ${elecInfo.dedicatedOutlets}D` : ''}
+                  {elecInfo.tvDataPoints > 0 ? ` • ${elecInfo.tvDataPoints}TV` : ''}
+                </text>
+              )}
+            </g>
+          );
+        })}
 
         {/* 2. SAGOME LEGGERE DEI MOBILI (contesto spaziale) */}
         {project.furniture.map((f) => {
@@ -513,146 +536,383 @@ export const MepBlueprintCanvas: React.FC<MepBlueprintCanvasProps> = ({
         })}
 
         {/* ===================================================================
-            4. LINEE IMPIANTO ELETTRICO (LUCE + PRESE FM + POTENZA 4 mm²)
+            4. LINEE IMPIANTO ELETTRICO (ALLINEATE 1:1 AL COMPUTO:
+               Dorsali QE→CD, tutti i Punti Luce 1,5 mm², tutte le Prese 2,5 mm²,
+               Linee Dedicate 16A/4 mm² e TV/Dati)
            =================================================================== */}
         {showElec && (
           <g>
-            {/* Dorsali dal Quadro Elettrico verso ogni stanza (Luce 1,5 mm² + Prese FM 2,5 mm²) */}
-            {rooms.map((rm, idx) => {
-              const targetLight: Point2D = {
-                x: rm.bounds.centerX,
-                y: rm.bounds.centerY + unitScale * 9,
-              };
-              const targetOutlet: Point2D = {
-                x: rm.bounds.minX + Math.min(0.45, rm.bounds.width * 0.25),
-                y: rm.bounds.maxY - Math.min(0.4, rm.bounds.height * 0.25),
-              };
-              const lightPath = buildOrthogonalPath(
+            {/* 4A. Dorsali Quadro Elettrico (QE) → Cassette di derivazione (CD) di ogni stanza */}
+            {estimate.electrical.junctionBoxNodes.map((cd, idx) => {
+              const dorsalPath = buildOrthogonalPath(
                 config.panelPosition,
-                targetLight,
-                -unitScale * 1.4,
-                idx % 2 === 0
-              );
-              const outletPath = buildOrthogonalPath(
-                config.panelPosition,
-                targetOutlet,
-                unitScale * 1.6,
-                idx % 2 === 1
-              );
-              return (
-                <g key={`el_${rm.id}`}>
-                  {/* Linea Luce 1,5 mm² (ambra/oro continua) */}
-                  <path
-                    d={lightPath.d}
-                    fill="none"
-                    stroke="#eab308"
-                    strokeWidth={unitScale * 1.65}
-                    strokeLinecap="round"
-                    opacity={0.9}
-                  />
-                  {/* Linea Prese FM 2,5 mm² (arancione tratteggiata) */}
-                  <path
-                    d={outletPath.d}
-                    fill="none"
-                    stroke="#f97316"
-                    strokeWidth={unitScale * 1.35}
-                    strokeDasharray={`${unitScale * 4.5} ${unitScale * 3}`}
-                    strokeLinecap="round"
-                    opacity={0.82}
-                  />
-                  {/* Simbolo Punto Luce centrale (⊗) */}
-                  <g transform={`translate(${targetLight.x}, ${targetLight.y})`}>
-                    <circle
-                      r={unitScale * 5.2}
-                      fill="#fef9c3"
-                      stroke="#ca8a04"
-                      strokeWidth={unitScale * 1.1}
-                    />
-                    <line
-                      x1={-unitScale * 3.3}
-                      y1={-unitScale * 3.3}
-                      x2={unitScale * 3.3}
-                      y2={unitScale * 3.3}
-                      stroke="#ca8a04"
-                      strokeWidth={unitScale * 1.1}
-                    />
-                    <line
-                      x1={unitScale * 3.3}
-                      y1={-unitScale * 3.3}
-                      x2={-unitScale * 3.3}
-                      y2={unitScale * 3.3}
-                      stroke="#ca8a04"
-                      strokeWidth={unitScale * 1.1}
-                    />
-                  </g>
-                  {/* Simbolo Presa FM */}
-                  <circle
-                    cx={targetOutlet.x}
-                    cy={targetOutlet.y}
-                    r={unitScale * 3.2}
-                    fill="#ffedd5"
-                    stroke="#ea580c"
-                    strokeWidth={unitScale * 1.0}
-                  />
-                </g>
-              );
-            })}
-
-            {/* Linee elettriche dedicate di potenza 4 mm² verso Cucina/Induzione e PdC/Caldaia */}
-            {dedicatedPowerTargets.map((f, idx) => {
-              const p = buildOrthogonalPath(
-                config.panelPosition,
-                { x: f.x, y: f.y },
-                unitScale * 2.4,
+                cd,
+                -unitScale * 1.1,
                 idx % 2 === 0
               );
               return (
-                <g key={`el_ded_${f.id}`}>
+                <g key={`el_dorsal_${cd.roomId}`}>
                   <path
-                    d={p.d}
+                    d={dorsalPath.d}
                     fill="none"
-                    stroke="#9333ea"
-                    strokeWidth={unitScale * 2.1}
-                    strokeDasharray={`${unitScale * 6} ${unitScale * 2.5}`}
+                    stroke="#d97706"
+                    strokeWidth={unitScale * 2.0}
                     strokeLinecap="round"
-                    opacity={0.82}
+                    opacity={0.78}
                   />
                   {showDiameters && (
-                    <g transform={`translate(${p.mid.x}, ${p.mid.y})`}>
+                    <g transform={`translate(${dorsalPath.mid.x}, ${dorsalPath.mid.y})`}>
                       <rect
-                        x={-unitScale * 13}
-                        y={-unitScale * 4.5}
-                        width={unitScale * 26}
-                        height={unitScale * 9}
-                        rx={unitScale * 2.5}
-                        fill="#faf5ff"
-                        stroke="#9333ea"
-                        strokeWidth={unitScale * 0.6}
+                        x={-unitScale * 10}
+                        y={-unitScale * 3.8}
+                        width={unitScale * 20}
+                        height={unitScale * 7.6}
+                        rx={unitScale * 2}
+                        fill="#fffbeb"
+                        stroke="#d97706"
+                        strokeWidth={unitScale * 0.55}
                       />
                       <text
-                        y={unitScale * 2.4}
+                        y={unitScale * 2.1}
                         textAnchor="middle"
-                        fontSize={unitScale * 5.8}
-                        fill="#7e22ce"
+                        fontSize={unitScale * 4.8}
+                        fill="#b45309"
                         fontWeight="700"
                       >
-                        4 mm²
+                        Ø25
                       </text>
                     </g>
                   )}
                 </g>
               );
             })}
+
+            {/* 4B. Diramazioni per stanza: Punti Luce (1,5 mm²), Prese entra-esci (2,5 mm²) e TV/Dati */}
+            {estimate.electrical.junctionBoxNodes.map((cd) => {
+              const roomPts = estimate.electrical.points.filter((p) => p.roomId === cd.roomId);
+              const lights = roomPts.filter((p) => p.kind === 'light');
+              const stdOutlets = roomPts.filter((p) => p.kind === 'outlet_std');
+              const tvPts = roomPts.filter((p) => p.kind === 'tv_data');
+
+              // Catena entra-esci delle prese standard (stessa logica del calcolo cavi)
+              const outletEdges: Array<{ from: Point2D; to: Point2D; id: string }> = [];
+              const rem = [...stdOutlets];
+              let chain = 0;
+              let prev: Point2D | null = null;
+              while (rem.length > 0) {
+                const origin: Point2D = prev && chain < 3 ? prev : cd;
+                let bestIdx = 0;
+                let bestD = Infinity;
+                for (let i = 0; i < rem.length; i++) {
+                  const d = Math.abs(origin.x - rem[i].x) + Math.abs(origin.y - rem[i].y);
+                  if (d < bestD) {
+                    bestD = d;
+                    bestIdx = i;
+                  }
+                }
+                const next = rem.splice(bestIdx, 1)[0];
+                const chained = Boolean(prev) && chain < 3 && bestD <= 3.6;
+                outletEdges.push({ from: chained && prev ? prev : cd, to: next, id: next.id });
+                prev = next;
+                chain = chained ? chain + 1 : 1;
+              }
+
+              return (
+                <g key={`el_branch_${cd.roomId}`}>
+                  {/* Diramazioni Punti Luce 1,5 mm² (giallo/oro continuo) */}
+                  {lights.map((lp, li) => {
+                    const p = buildOrthogonalPath(cd, lp, 0, li % 2 === 0);
+                    return (
+                      <path
+                        key={`lp_wire_${lp.id}`}
+                        d={p.d}
+                        fill="none"
+                        stroke="#eab308"
+                        strokeWidth={unitScale * 1.35}
+                        strokeLinecap="round"
+                        opacity={0.85}
+                      />
+                    );
+                  })}
+
+                  {/* Diramazioni Prese 10/16A 2,5 mm² (arancione tratteggiato entra-esci) */}
+                  {outletEdges.map((edge, oi) => {
+                    const p = buildOrthogonalPath(edge.from, edge.to, 0, oi % 2 === 1);
+                    return (
+                      <path
+                        key={`op_wire_${edge.id}`}
+                        d={p.d}
+                        fill="none"
+                        stroke="#f97316"
+                        strokeWidth={unitScale * 1.15}
+                        strokeDasharray={`${unitScale * 3.8} ${unitScale * 2.4}`}
+                        strokeLinecap="round"
+                        opacity={0.78}
+                      />
+                    );
+                  })}
+
+                  {/* Linee TV / Dati (verde acqua puntinato) */}
+                  {tvPts.map((tv) => {
+                    const p = buildOrthogonalPath(cd, tv, unitScale * 0.8, true);
+                    return (
+                      <path
+                        key={`tv_wire_${tv.id}`}
+                        d={p.d}
+                        fill="none"
+                        stroke="#0d9488"
+                        strokeWidth={unitScale * 0.95}
+                        strokeDasharray={`${unitScale * 1.8} ${unitScale * 2.2}`}
+                        opacity={0.72}
+                      />
+                    );
+                  })}
+                </g>
+              );
+            })}
+
+            {/* 4C. Linee dedicate dal Quadro (16A 2,5 mm² e Potenza 4 mm²) */}
+            {estimate.electrical.points
+              .filter((p) => p.kind === 'outlet_ded_25' || p.kind === 'outlet_ded_40')
+              .map((pt, idx) => {
+                const is40 = pt.kind === 'outlet_ded_40';
+                const path = buildOrthogonalPath(
+                  config.panelPosition,
+                  pt,
+                  is40 ? unitScale * 2.2 : unitScale * 1.5,
+                  idx % 2 === 0
+                );
+                return (
+                  <g key={`el_ded_${pt.id}`}>
+                    <path
+                      d={path.d}
+                      fill="none"
+                      stroke={is40 ? '#9333ea' : '#c2410c'}
+                      strokeWidth={is40 ? unitScale * 2.0 : unitScale * 1.35}
+                      strokeDasharray={
+                        is40
+                          ? `${unitScale * 5.8} ${unitScale * 2.4}`
+                          : `${unitScale * 4} ${unitScale * 2.4}`
+                      }
+                      strokeLinecap="round"
+                      opacity={0.82}
+                    />
+                    {showDiameters && is40 && (
+                      <g transform={`translate(${path.mid.x}, ${path.mid.y})`}>
+                        <rect
+                          x={-unitScale * 13}
+                          y={-unitScale * 4.5}
+                          width={unitScale * 26}
+                          height={unitScale * 9}
+                          rx={unitScale * 2.5}
+                          fill="#faf5ff"
+                          stroke="#9333ea"
+                          strokeWidth={unitScale * 0.6}
+                        />
+                        <text
+                          y={unitScale * 2.4}
+                          textAnchor="middle"
+                          fontSize={unitScale * 5.6}
+                          fill="#7e22ce"
+                          fontWeight="700"
+                        >
+                          4 mm²
+                        </text>
+                      </g>
+                    )}
+                  </g>
+                );
+              })}
+
+            {/* 4D. Simboli di TUTTI i punti elettrici calcolati (1:1 con tabella e CSV) */}
+            {estimate.electrical.points.map((pt) => {
+              if (pt.kind === 'light') {
+                return (
+                  <g key={`sym_${pt.id}`} transform={`translate(${pt.x}, ${pt.y})`}>
+                    <title>{`${pt.label} (${pt.roomName}) — ${pt.cableSection}`}</title>
+                    <circle
+                      r={unitScale * 4.8}
+                      fill="#fef9c3"
+                      stroke="#ca8a04"
+                      strokeWidth={unitScale * 1.1}
+                    />
+                    <line
+                      x1={-unitScale * 3.1}
+                      y1={-unitScale * 3.1}
+                      x2={unitScale * 3.1}
+                      y2={unitScale * 3.1}
+                      stroke="#ca8a04"
+                      strokeWidth={unitScale * 1.1}
+                    />
+                    <line
+                      x1={unitScale * 3.1}
+                      y1={-unitScale * 3.1}
+                      x2={-unitScale * 3.1}
+                      y2={unitScale * 3.1}
+                      stroke="#ca8a04"
+                      strokeWidth={unitScale * 1.1}
+                    />
+                  </g>
+                );
+              }
+
+              if (pt.kind === 'outlet_std') {
+                const r = unitScale * 3.2;
+                return (
+                  <g key={`sym_${pt.id}`} transform={`translate(${pt.x}, ${pt.y})`}>
+                    <title>{`${pt.label} (${pt.roomName}) — ${pt.cableSection}`}</title>
+                    <circle
+                      r={r}
+                      fill="#ffedd5"
+                      stroke="#ea580c"
+                      strokeWidth={unitScale * 1.0}
+                    />
+                    <line
+                      x1={0}
+                      y1={-r * 0.65}
+                      x2={0}
+                      y2={r * 0.65}
+                      stroke="#c2410c"
+                      strokeWidth={unitScale * 0.9}
+                    />
+                  </g>
+                );
+              }
+
+              if (pt.kind === 'outlet_ded_25' || pt.kind === 'outlet_ded_40') {
+                const is40 = pt.kind === 'outlet_ded_40';
+                return (
+                  <g key={`sym_${pt.id}`} transform={`translate(${pt.x}, ${pt.y})`}>
+                    <title>{`${pt.label} (${pt.roomName}) — ${pt.cableSection}`}</title>
+                    <rect
+                      x={-unitScale * 5.6}
+                      y={-unitScale * 4.0}
+                      width={unitScale * 11.2}
+                      height={unitScale * 8.0}
+                      rx={unitScale * 2}
+                      fill={is40 ? '#7e22ce' : '#c2410c'}
+                      stroke="#ffffff"
+                      strokeWidth={unitScale * 1.1}
+                    />
+                    <text
+                      y={unitScale * 2.1}
+                      textAnchor="middle"
+                      fontSize={unitScale * 4.8}
+                      fill="#ffffff"
+                      fontWeight="800"
+                    >
+                      {is40 ? '4mm' : '16A'}
+                    </text>
+                  </g>
+                );
+              }
+
+              return (
+                <g key={`sym_${pt.id}`} transform={`translate(${pt.x}, ${pt.y})`}>
+                  <title>{`${pt.label} (${pt.roomName})`}</title>
+                  <rect
+                    x={-unitScale * 4.6}
+                    y={-unitScale * 3.4}
+                    width={unitScale * 9.2}
+                    height={unitScale * 6.8}
+                    rx={unitScale * 1.6}
+                    fill="#ccfbf1"
+                    stroke="#0d9488"
+                    strokeWidth={unitScale * 0.95}
+                  />
+                  <text
+                    y={unitScale * 1.8}
+                    textAnchor="middle"
+                    fontSize={unitScale * 4.3}
+                    fill="#0f766e"
+                    fontWeight="800"
+                  >
+                    TV
+                  </text>
+                </g>
+              );
+            })}
+
+            {/* 4E. Cassette di derivazione (CD) posizionate in ogni stanza */}
+            {estimate.electrical.junctionBoxNodes.map((cd) => (
+              <g key={`cd_node_${cd.roomId}`} transform={`translate(${cd.x}, ${cd.y})`}>
+                <title>{`Cassetta di derivazione — ${cd.roomName} (${cd.distanceFromPanelM} m dal QE)`}</title>
+                <rect
+                  x={-unitScale * 5.4}
+                  y={-unitScale * 4.4}
+                  width={unitScale * 10.8}
+                  height={unitScale * 8.8}
+                  rx={unitScale * 1.8}
+                  fill="#fef3c7"
+                  stroke="#b45309"
+                  strokeWidth={unitScale * 1.2}
+                />
+                <text
+                  y={unitScale * 2.0}
+                  textAnchor="middle"
+                  fontSize={unitScale * 4.9}
+                  fill="#92400e"
+                  fontWeight="800"
+                >
+                  CD
+                </text>
+              </g>
+            ))}
           </g>
         )}
 
         {/* ===================================================================
-            5. LINEE IMPIANTO IDRAULICO (ACQUA SANITARIA + DORSALE + SCARICHI)
+            5. LINEE IMPIANTO IDRAULICO (INGRESSO Ø20 + DORSALE ACS + DIRAMAZIONI Ø16 + SCARICHI)
            =================================================================== */}
         {showWat && showWaterManifold && (
           <g>
+            {/* DORSALE INGRESSO ACQUA PRINCIPALE (Ø20/26 mm) da Ingresso/Contatore → Collettore Acqua */}
+            {estimate.plumbing.fixtures.length > 0 && (() => {
+              const intakePath = buildOrthogonalPath(
+                config.panelPosition,
+                config.waterManifoldPosition,
+                -unitScale * 2.8,
+                true
+              );
+              return (
+                <g>
+                  <path
+                    d={intakePath.d}
+                    fill="none"
+                    stroke="#075985"
+                    strokeWidth={unitScale * 3.0}
+                    strokeLinecap="round"
+                    opacity={0.78}
+                  />
+                  {showDiameters && (
+                    <g transform={`translate(${intakePath.mid.x}, ${intakePath.mid.y})`}>
+                      <rect
+                        x={-unitScale * 20}
+                        y={-unitScale * 4.5}
+                        width={unitScale * 40}
+                        height={unitScale * 9}
+                        rx={unitScale * 2.5}
+                        fill="#e0f2fe"
+                        stroke="#075985"
+                        strokeWidth={unitScale * 0.65}
+                      />
+                      <text
+                        y={unitScale * 2.2}
+                        textAnchor="middle"
+                        fontSize={unitScale * 5.2}
+                        fill="#075985"
+                        fontWeight="800"
+                      >
+                        INGR. Ø20
+                      </text>
+                    </g>
+                  )}
+                </g>
+              );
+            })()}
+
             {/* DORSALE SANITARIA PIÙ GRANDE (Ø20/26 mm) tra Boiler ACS / Caldaia / PdC e Collettore Acqua */}
-            {acsGen && (
+            {acsGen && estimate.plumbing.fixtures.length > 0 && (
               (() => {
                 const trunkCold = buildOrthogonalPath(
                   acsGen,
@@ -755,18 +1015,41 @@ export const MepBlueprintCanvas: React.FC<MepBlueprintCanvasProps> = ({
                       opacity={0.88}
                     />
                   )}
-                  {/* Scarico Ø40/50/110 (tratteggiato verde-petrolio scuro) */}
+                  {/* Scarico Ø40/50/110 (tratteggiato scuro) */}
                   {config.includeDrains && (
                     <path
                       d={drainPath.d}
                       fill="none"
                       stroke="#475569"
                       strokeWidth={
-                        fx.drainDiameterMm === 110 ? unitScale * 2.4 : unitScale * 1.35
+                        fx.drainDiameterMm === 110 ? unitScale * 2.5 : unitScale * 1.35
                       }
                       strokeDasharray={`${unitScale * 3} ${unitScale * 2.5}`}
-                      opacity={0.55}
+                      opacity={0.62}
                     />
+                  )}
+                  {showDiameters && (
+                    <g transform={`translate(${coldPath.mid.x}, ${coldPath.mid.y})`}>
+                      <rect
+                        x={-unitScale * (fx.drainDiameterMm === 110 ? 15 : 11)}
+                        y={-unitScale * 4}
+                        width={unitScale * (fx.drainDiameterMm === 110 ? 30 : 22)}
+                        height={unitScale * 8}
+                        rx={unitScale * 2}
+                        fill="#f0f9ff"
+                        stroke="#0284c7"
+                        strokeWidth={unitScale * 0.55}
+                      />
+                      <text
+                        y={unitScale * 2.0}
+                        textAnchor="middle"
+                        fontSize={unitScale * 4.8}
+                        fill="#0369a1"
+                        fontWeight="700"
+                      >
+                        {fx.drainDiameterMm === 110 ? 'Ø16/110' : 'Ø16'}
+                      </text>
+                    </g>
                   )}
                 </g>
               );
@@ -776,14 +1059,61 @@ export const MepBlueprintCanvas: React.FC<MepBlueprintCanvasProps> = ({
 
         {/* ===================================================================
             6. LINEE RISCALDAMENTO & CLIMA:
-               - DORSALE PRIMARIA GROSSA (Ø26 / Ø32 mm) Generatore ↔ Collettore Riscaldamento
+               - DORSALE PRIMARIA GROSSA (Ø26 / Ø32 mm) Generatore idronico ↔ Collettore Riscaldamento
+               - TUBO GAS UNI 7129 (giallo) Ingresso → Caldaia a Gas
                - DIRAMAZIONI (Ø16 mm) Collettore Riscaldamento → Termosifoni / Split idronici
                - RAME FRIGO (1/4"+3/8") PdC Splittata → Split a gas
            =================================================================== */}
         {showHeat && (
           <g>
-            {/* DORSALE PRIMARIA MAGGIORATA (TUBI PIÙ GRANDI Ø26 / Ø32 mm) da PdC / Caldaia → Collettore Riscaldamento */}
-            {showHeatingManifold && primaryGen && (
+            {/* TUBO GAS UNI 7129 (giallo-ambra) verso Caldaia a Gas */}
+            {estimate.hvac.hasBoilerGas && estimate.hvac.gasBoilerAnchor && (() => {
+              const gasLine = buildOrthogonalPath(
+                config.panelPosition,
+                estimate.hvac.gasBoilerAnchor,
+                unitScale * 3.2,
+                true
+              );
+              return (
+                <g>
+                  <path
+                    d={gasLine.d}
+                    fill="none"
+                    stroke="#ca8a04"
+                    strokeWidth={unitScale * 2.8}
+                    strokeDasharray={`${unitScale * 5} ${unitScale * 2.2}`}
+                    strokeLinecap="round"
+                    opacity={0.92}
+                  />
+                  {showDiameters && (
+                    <g transform={`translate(${gasLine.mid.x}, ${gasLine.mid.y})`}>
+                      <rect
+                        x={-unitScale * 18}
+                        y={-unitScale * 4.6}
+                        width={unitScale * 36}
+                        height={unitScale * 9.2}
+                        rx={unitScale * 2.4}
+                        fill="#fef9c3"
+                        stroke="#ca8a04"
+                        strokeWidth={unitScale * 0.7}
+                      />
+                      <text
+                        y={unitScale * 2.3}
+                        textAnchor="middle"
+                        fontSize={unitScale * 5.2}
+                        fill="#854d0e"
+                        fontWeight="800"
+                      >
+                        GAS Ø22
+                      </text>
+                    </g>
+                  )}
+                </g>
+              );
+            })()}
+
+            {/* DORSALE PRIMARIA MAGGIORATA (TUBI PIÙ GRANDI Ø26 / Ø32 mm) da PdC / Caldaia idronica → Collettore Riscaldamento */}
+            {showHeatingManifold && primaryGen && estimate.hvac.primaryTrunkPipeMeters > 0 && (
               (() => {
                 const supplyTrunk = buildOrthogonalPath(
                   primaryGen,
@@ -1506,31 +1836,47 @@ export const MepBlueprintCanvas: React.FC<MepBlueprintCanvasProps> = ({
           <span className="w-5 h-0.5 bg-red-500 rounded-full block" />
           <span className="w-5 h-0.5 bg-blue-500 rounded-full block" />
         </span>
-        Diramazioni Risc. Ø16 (Coll. → Termosifoni/Split)
+        Diramazioni Risc. Ø16 ({estimate.hvac.heatingManifoldWays} vie)
       </span>
       <span className="inline-flex items-center gap-1.5">
         <span className="w-5 border-t-2 border-dashed border-cyan-500 block" />
-        Rame Frigo Split Gas (1/4&quot;+3/8&quot;)
+        Rame Frigo Split Gas ({estimate.hvac.terminals.filter((t) => t.circuitType === 'gas').length})
       </span>
+      {estimate.hvac.hasBoilerGas && (
+        <span className="inline-flex items-center gap-1.5 font-medium text-amber-700 dark:text-amber-300">
+          <span className="w-5 border-t-2 border-dashed border-yellow-600 block" />
+          Tubo Gas UNI 7129 ({estimate.hvac.gasPipeMeters} m)
+        </span>
+      )}
       <span className="inline-flex items-center gap-1.5">
         <span className="w-5 h-1 bg-sky-600 rounded-full block" />
-        Acqua Fredda / Calda Ø16 + Dorsale ACS Ø20/26
+        Acqua Fredda/Calda Ø16 + Dorsali Ø20/26 ({estimate.plumbing.fixtures.length} utenze)
       </span>
       <span className="inline-flex items-center gap-1.5">
         <span className="w-5 border-t-2 border-dashed border-slate-500 block" />
-        Scarichi Ø40/50/110
+        Scarichi Ø40/50/110 ({estimate.plumbing.totalDrainMeters} m)
       </span>
       <span className="inline-flex items-center gap-1.5">
         <span className="w-5 h-0.5 bg-yellow-500 rounded-full block" />
-        Luce 1,5 mm²
+        ⊗ Luce 1,5 mm² ({estimate.electrical.totalLightPoints})
       </span>
       <span className="inline-flex items-center gap-1.5">
         <span className="w-5 border-t-2 border-dashed border-orange-500 block" />
-        Prese 2,5 mm²
+        Prese 2,5 mm² ({estimate.electrical.totalStandardOutlets})
       </span>
       <span className="inline-flex items-center gap-1.5">
         <span className="w-5 border-t-2 border-dashed border-purple-600 block" />
-        Linea Potenza 4 mm²
+        Dedicate 16A / 4 mm² ({estimate.electrical.totalDedicatedOutlets})
+      </span>
+      <span className="inline-flex items-center gap-1.5">
+        <span className="w-5 border-t-2 border-dotted border-teal-600 block" />
+        TV / Dati ({estimate.electrical.totalTvDataPoints})
+      </span>
+      <span className="inline-flex items-center gap-1.5 font-medium text-amber-800 dark:text-amber-300">
+        <span className="px-1 rounded bg-amber-100 dark:bg-amber-950 border border-amber-500 text-[9px] font-bold">
+          CD
+        </span>
+        Cassette deriv. ({estimate.electrical.junctionBoxes})
       </span>
     </div>
   );

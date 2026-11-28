@@ -92,6 +92,14 @@ const FLOOR_COLOR_PRESETS: Record<FloorTextureType, { name: string; hex: string 
     { name: 'Bianco resina', hex: '#e6e7e9' },
     { name: 'Sabbia', hex: '#cfc5b4' },
   ],
+  prato: [
+    { name: 'Prato inglese', hex: '#5b9446' },
+    { name: 'Verde bosco', hex: '#3f7638' },
+    { name: 'Prato luminoso', hex: '#73ab52' },
+    { name: 'Verde oliva', hex: '#6c8749' },
+    { name: 'Erba estiva', hex: '#88a155' },
+    { name: 'Ghiaia giardino', hex: '#c8c3b8' },
+  ],
 };
 
 const WALL_COLOR_PRESETS = [
@@ -207,6 +215,7 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
     setWallColor,
     setTimeOfDay,
     updateRenderSettings,
+    setLevelViewMode3D,
     selectedRoomId3D,
     setSelectedRoomId3D,
     exportProjectJson,
@@ -1277,7 +1286,7 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
                     <span className="text-[10px] text-slate-500">Largh. (cm)</span>
                     <CmNumberInput
                       min={15}
-                      max={600}
+                      max={1500}
                       value={metersToCm(selectedFurniture.width)}
                       onChangeValue={(cm) =>
                         updateFurniture(selectedFurniture.id, { width: cmToMeters(cm) })
@@ -1288,8 +1297,8 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
                   <label className="space-y-1">
                     <span className="text-[10px] text-slate-500">Prof. (cm)</span>
                     <CmNumberInput
-                      min={15}
-                      max={600}
+                      min={10}
+                      max={1500}
                       value={metersToCm(selectedFurniture.depth)}
                       onChangeValue={(cm) =>
                         updateFurniture(selectedFurniture.id, { depth: cmToMeters(cm) })
@@ -1301,7 +1310,7 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
                     <span className="text-[10px] text-slate-500">Alt. (cm)</span>
                     <CmNumberInput
                       min={1}
-                      max={300}
+                      max={500}
                       value={metersToCm(selectedFurniture.height)}
                       onChangeValue={(cm) =>
                         updateFurniture(selectedFurniture.id, { height: cmToMeters(cm) })
@@ -1420,6 +1429,56 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
         {/* ================= STEP 3 ================= */}
         {step === 3 && (
           <>
+            {/* Scelta modalità livelli 3D (visibile solo in progetti multi-piano) */}
+            {(project.levels?.length ?? 1) > 1 && (
+              <section className="space-y-2 pb-4 border-b border-slate-200 dark:border-slate-800">
+                <div className="flex items-center justify-between">
+                  <h3 className="font-semibold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                    <Layers className="w-4 h-4 text-indigo-600" />
+                    Livelli edificio 3D
+                  </h3>
+                  <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
+                    {project.levels?.length} piani
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {(
+                    [
+                      { id: 'all', label: 'Impilati', desc: 'Edificio intero' },
+                      { id: 'active', label: 'Piano attivo', desc: 'Singolo livello' },
+                      { id: 'exploded', label: 'Esplosa', desc: 'Piani separati' },
+                    ] as const
+                  ).map((m) => {
+                    const active = (project.renderSettings.levelViewMode3D ?? 'all') === m.id;
+                    return (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedRoomId3D(null);
+                          setLevelViewMode3D(m.id);
+                        }}
+                        className={`p-2 rounded-xl border text-left transition-all cursor-pointer ${
+                          active
+                            ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                            : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                        }`}
+                      >
+                        <div className="text-[11px] font-semibold leading-tight">{m.label}</div>
+                        <div
+                          className={`text-[9px] mt-0.5 leading-tight ${
+                            active ? 'text-indigo-100' : 'text-slate-400'
+                          }`}
+                        >
+                          {m.desc}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
             {/* Scelta Ambiente: Tutta la casa oppure Singola stanza */}
             {detectedRooms.length > 0 && (
               <section className="space-y-2 pb-4 border-b border-slate-200 dark:border-slate-800">
@@ -1672,12 +1731,13 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
                   <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
                     Texture pavimento
                   </span>
-                  <div className="grid grid-cols-3 gap-1.5">
+                  <div className="grid grid-cols-2 gap-1.5">
                     {(
                       [
                         { id: 'parquet', label: 'Parquet', swatch: '#b28150' },
                         { id: 'piastrelle', label: 'Piastrelle', swatch: '#d9cfc1' },
                         { id: 'cemento', label: 'Cemento', swatch: '#b2b6bc' },
+                        { id: 'prato', label: 'Prato', swatch: '#5b9446' },
                       ] as { id: FloorTextureType; label: string; swatch: string }[]
                     ).map((tex) => (
                       <button
@@ -1705,7 +1765,7 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
                   </div>
                 </div>
 
-                {/* Colore pavimento (dedicato a piastrelle / parquet / cemento) */}
+                {/* Colore pavimento (dedicato a piastrelle / parquet / cemento / prato) */}
                 {(() => {
                   const activeTex = project.renderSettings.floorTexture;
                   const activeFloorColor =
@@ -1716,7 +1776,9 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
                       ? 'Colore piastrelle (pavimento)'
                       : activeTex === 'parquet'
                         ? 'Colore parquet (pavimento)'
-                        : 'Colore cemento (pavimento)';
+                        : activeTex === 'prato'
+                          ? 'Tonalità prato / giardino'
+                          : 'Colore cemento (pavimento)';
                   return (
                     <div className="space-y-1.5 pt-1 border-t border-slate-200/70 dark:border-slate-700/60">
                       <span className="text-[11px] text-slate-500 dark:text-slate-400">

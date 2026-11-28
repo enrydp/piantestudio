@@ -24,9 +24,10 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { useProjectStore } from '../store/useProjectStore';
 import { getWallsBounds } from '../utils/geometry';
+import { getAllLevelsBounds, getOrderedLevelsWithElevation } from '../utils/levels';
 import { clipWallsAndOpeningsForRoom, detectRooms, type DetectedRoom } from '../utils/rooms';
 import { captureHighResPng, exportSceneToGlb } from '../utils/export3d';
-import { RoomMesh3D } from './RoomMesh3D';
+import { RoomMesh3D, type StairCutout2D } from './RoomMesh3D';
 import { FurnitureMesh3D } from './FurnitureMesh3D';
 import { SceneStylizer, stripStylizedOutlinesForExport } from './SceneStylizer';
 import {
@@ -498,60 +499,174 @@ const SceneContent: React.FC<{
     });
   }, [gl, scene, camera, onBindThree]);
 
-  const allBounds = useMemo(() => getWallsBounds(walls), [walls]);
+  const orderedLevels = useMemo(() => getOrderedLevelsWithElevation(project), [project]);
+  const levelViewMode = renderSettings.levelViewMode3D ?? 'all';
+  const isMultiLevelStacked =
+    orderedLevels.length > 1 && !activeRoom && levelViewMode !== 'active';
 
-  // Se è selezionata una singola stanza, isola i suoi muri (ritagliati puliti), aperture, pavimento e mobili
-  const visibleData = useMemo(() => {
-    if (!activeRoom) {
+  const allBounds = useMemo(
+    () => (isMultiLevelStacked ? getAllLevelsBounds(orderedLevels) : getWallsBounds(walls)),
+    [isMultiLevelStacked, orderedLevels, walls]
+  );
+
+  // Calcola i livelli visibili nel 3D (con quota verticale e fori scale dal piano sottostante)
+  const renderLevels = useMemo(() => {
+    const isStair = (gt: string) =>
+      gt === 'stairs_straight' || gt === 'stairs_l' || gt === 'stairs_u';
+
+    if (activeRoom) {
+      const clipped = clipWallsAndOpeningsForRoom(walls, openings, activeRoom);
+      const furnSet = new Set(activeRoom.furnitureIds);
+      return [
+        {
+          id: activeRoom.id,
+          name: activeRoom.name,
+          walls: clipped.walls,
+          openings: clipped.openings,
+          furniture: furniture.filter((f) => furnSet.has(f.id)),
+          yOffset: 0,
+          slabThickness: 0.04,
+          showGroundPlane: true,
+          floorStrips: activeRoom.floorStrips,
+          stairCutouts: [] as StairCutout2D[],
+        },
+      ];
+    }
+
+    if (!isMultiLevelStacked) {
+      const activeLvl =
+        orderedLevels.find((l) => l.id === project.activeLevelId) ?? orderedLevels[0];
+      return [
+        {
+          id: activeLvl?.id ?? 'level_0',
+          name: activeLvl?.name ?? 'Piano Terra',
+          walls,
+          openings,
+          furniture,
+          yOffset: 0,
+          slabThickness: 0.04,
+          showGroundPlane: true,
+          floorStrips: undefined,
+          stairCutouts: [] as StairCutout2D[],
+        },
+      ];
+    }
+
+    const lowestElev = orderedLevels[0]?.elevationY ?? 0;
+    return orderedLevels.map((lvl, idx) => {
+      const prevLvl = idx > 0 ? orderedLevels[idx - 1] : null;
+      const cutouts: StairCutout2D[] = prevLvl
+        ? prevLvl.furniture
+            .filter((f) => isStair(f.geometryType))
+            .map((f) => ({
+              x: f.x,
+              y: f.y,
+              width: f.width,
+              depth: f.depth,
+              rotation: f.rotation,
+            }))
+        : [];
+      const explodedGap = levelViewMode === 'exploded' ? idx * 1.45 : 0;
       return {
-        walls,
-        openings,
-        furniture,
-        centerX: allBounds.centerX,
-        centerZ: allBounds.centerY,
-        sceneRadius: Math.max(allBounds.width, allBounds.height, 6),
+        id: lvl.id,
+        name: lvl.name,
+        walls: lvl.walls,
+        openings: lvl.openings,
+        furniture: lvl.furniture,
+        yOffset: lvl.elevationY - lowestElev + explodedGap,
+        slabThickness: idx === 0 ? 0.04 : lvl.slabThickness || 0.25,
+        showGroundPlane: idx === 0,
         floorStrips: undefined,
+        stairCutouts: cutouts,
+      };
+    });
+  }, [activeRoom, isMultiLevelStacked, orderedLevels, project.activeLevelId, walls, openings, furniture, levelViewMode]);
+
+  const visibleData = useMemo(() => {
+    if (activeRoom) {
+      return {
+        centerX: activeRoom.bounds.centerX,
+        centerZ: activeRoom.bounds.centerY,
+        sceneRadius: Math.max(activeRoom.bounds.width, activeRoom.bounds.height, 3.6),
+        totalWallsCount: renderLevels.reduce((s, l) => s + l.walls.length, 0),
+        totalOpeningsCount: renderLevels.reduce((s, l) => s + l.openings.length, 0),
+        totalFurniture: renderLevels.flatMap((l) => l.furniture),
       };
     }
-    const clipped = clipWallsAndOpeningsForRoom(walls, openings, activeRoom);
-    const furnSet = new Set(activeRoom.furnitureIds);
+    const allFurn = renderLevels.flatMap((l) => l.furniture);
+    let maxFurnExtent = 0;
+    for (const f of allFurn) {
+      const dx = Math.abs(f.x - allBounds.centerX) + Math.max(f.width, f.depth) / 2;
+      const dy = Math.abs(f.y - allBounds.centerY) + Math.max(f.width, f.depth) / 2;
+      maxFurnExtent = Math.max(maxFurnExtent, dx, dy);
+    }
+    const topY = renderLevels.reduce((m, l) => Math.max(m, l.yOffset + 2.9), 2.9);
     return {
-      walls: clipped.walls,
-      openings: clipped.openings,
-      furniture: furniture.filter((f) => furnSet.has(f.id)),
-      centerX: activeRoom.bounds.centerX,
-      centerZ: activeRoom.bounds.centerY,
-      sceneRadius: Math.max(activeRoom.bounds.width, activeRoom.bounds.height, 3.6),
-      floorStrips: activeRoom.floorStrips,
+      centerX: allBounds.centerX,
+      centerZ: allBounds.centerY,
+      sceneRadius: Math.max(allBounds.width, allBounds.height, maxFurnExtent * 2, topY * 1.35, 6),
+      totalWallsCount: renderLevels.reduce((s, l) => s + l.walls.length, 0),
+      totalOpeningsCount: renderLevels.reduce((s, l) => s + l.openings.length, 0),
+      totalFurniture: allFurn,
     };
-  }, [activeRoom, walls, openings, furniture, allBounds]);
+  }, [activeRoom, allBounds, renderLevels]);
 
   // In modalità serale forza luce tramonto calda, altrimenti usa lo slider ora del giorno
   const effectiveHour = preset === 'evening' ? 19.35 : renderSettings.timeOfDay;
   const sun = useMemo(() => computeSunFromHour(effectiveHour), [effectiveHour]);
 
   // Frustum ombre adattato alle dimensioni reali della scena: texel 3× più nitidi sui mobili!
-  const shadowHalf = Math.min(22, Math.max(6.5, visibleData.sceneRadius * 1.08));
+  const shadowHalf = Math.min(28, Math.max(6.5, visibleData.sceneRadius * 1.08));
 
-  // Tetto visibile solo in prima persona, nascosto in casa di bambola / dall'alto / orbita
-  const showRoof = renderSettings.cameraMode === 'first_person';
+  // Tetto visibile solo in prima persona per stanze interne (mai per giardino aperto)
+  const isGardenView = activeRoom?.kind === 'giardino';
+  const showRoof = renderSettings.cameraMode === 'first_person' && !isGardenView;
 
-  // Calcola punti luce interni (max 6 stanze principali per fluidità WebGL)
+  // Calcola punti luce interni (su tutti i piani visibili, max 8 per fluidità WebGL)
   const roomLights = useMemo(() => {
     if (!interiorLightsOn) return [];
-    const targetRooms = activeRoom ? [activeRoom] : detectedRooms.slice(0, 6);
-    const wallH = walls.reduce((m, w) => Math.max(m, w.height), 2.7);
-    return targetRooms.map((rm) => ({
-      id: rm.id,
-      x: rm.bounds.centerX - visibleData.centerX,
-      y: Math.max(2.1, wallH - 0.28),
-      z: rm.bounds.centerY - visibleData.centerZ,
-      radius: Math.max(4.5, Math.hypot(rm.bounds.width, rm.bounds.height) * 0.95),
-    }));
-  }, [interiorLightsOn, activeRoom, detectedRooms, walls, visibleData.centerX, visibleData.centerZ]);
+    if (!isMultiLevelStacked) {
+      const targetRooms = (activeRoom ? [activeRoom] : detectedRooms)
+        .filter((rm) => rm.kind !== 'giardino')
+        .slice(0, 6);
+      const wallH = walls.reduce((m, w) => Math.max(m, w.height), 2.7);
+      return targetRooms.map((rm) => ({
+        id: rm.id,
+        x: rm.bounds.centerX - visibleData.centerX,
+        y: Math.max(2.1, wallH - 0.28),
+        z: rm.bounds.centerY - visibleData.centerZ,
+        radius: Math.max(4.5, Math.hypot(rm.bounds.width, rm.bounds.height) * 0.95),
+      }));
+    }
+    const lights: Array<{ id: string; x: number; y: number; z: number; radius: number }> = [];
+    for (const lvl of renderLevels) {
+      const lvlRooms = detectRooms(lvl.walls, lvl.furniture).filter((r) => r.kind !== 'giardino');
+      const wallH = lvl.walls.reduce((m, w) => Math.max(m, w.height), 2.7);
+      for (const rm of lvlRooms) {
+        lights.push({
+          id: `${lvl.id}_${rm.id}`,
+          x: rm.bounds.centerX - visibleData.centerX,
+          y: lvl.yOffset + Math.max(2.1, wallH - 0.28),
+          z: rm.bounds.centerY - visibleData.centerZ,
+          radius: Math.max(4.5, Math.hypot(rm.bounds.width, rm.bounds.height) * 0.95),
+        });
+        if (lights.length >= 8) return lights;
+      }
+    }
+    return lights;
+  }, [
+    interiorLightsOn,
+    isMultiLevelStacked,
+    activeRoom,
+    detectedRooms,
+    walls,
+    renderLevels,
+    visibleData.centerX,
+    visibleData.centerZ,
+  ]);
 
   // Chiave leggera per ricalcolare ContactShadows solo quando cambia il layout
-  const contactKey = `${activeRoom?.id ?? 'all'}_${visibleData.walls.length}_${visibleData.furniture.length}_${visibleData.furniture
+  const contactKey = `${activeRoom?.id ?? 'all'}_${levelViewMode}_${renderLevels.length}_${visibleData.totalWallsCount}_${visibleData.totalFurniture.length}_${visibleData.totalFurniture
     .map((f) => `${Math.round(f.x * 10)}_${Math.round(f.y * 10)}_${Math.round(f.rotation)}`)
     .join('|')}`;
 
@@ -598,7 +713,7 @@ const SceneContent: React.FC<{
             : 0.72;
 
   // Versione sintetica della scena per aggiornare la stilizzazione Cartoon/Schizzo quando cambia layout o finiture
-  const stylizerVersion = `${contactKey}_${renderSettings.floorTexture}_${renderSettings.floorColor ?? ''}_${renderSettings.wallColor}_${showRoof}_${showBaseboards}_${visibleData.openings.length}`;
+  const stylizerVersion = `${contactKey}_${renderSettings.floorTexture}_${renderSettings.floorColor ?? ''}_${renderSettings.wallColor}_${showRoof}_${showBaseboards}_${visibleData.totalOpeningsCount}`;
 
   return (
     <>
@@ -688,7 +803,7 @@ const SceneContent: React.FC<{
       <SceneEnvironment preset={preset} />
 
       {/* Ombre morbide di contatto a pavimento (Ambient Occlusion sotto mobili e lungo i battiscopa) */}
-      {visibleData.walls.length > 0 && (
+      {visibleData.totalWallsCount > 0 && (
         <ContactShadows
           key={contactKey}
           position={[0, 0.003, 0]}
@@ -702,34 +817,45 @@ const SceneContent: React.FC<{
         />
       )}
 
-      {/* Gruppo completo della casa o della singola stanza (esportato in .glb) */}
+      {/* Gruppo completo della casa (singolo piano o edificio multi-piano impilato/esploso, esportato in .glb) */}
       <group
         ref={exportGroupRef}
         name={activeRoom ? `PianteStudio_${activeRoom.name}` : 'PianteStudio_Casa'}
       >
-        <RoomMesh3D
-          walls={visibleData.walls}
-          openings={visibleData.openings}
-          floorTexture={renderSettings.floorTexture}
-          floorColor={renderSettings.floorColor}
-          wallColor={renderSettings.wallColor}
-          showRoof={showRoof}
-          showBaseboards={showBaseboards}
-          showDemolishedWalls={!activeRoom && Boolean(renderSettings.showDemolishedWalls3D)}
-          centerX={visibleData.centerX}
-          centerZ={visibleData.centerZ}
-          floorStrips={visibleData.floorStrips}
-        />
+        {renderLevels.map((lvl, idx) => (
+          <group
+            key={lvl.id}
+            name={`Piano_${lvl.name}`}
+            position={[0, lvl.yOffset, 0]}
+          >
+            <RoomMesh3D
+              walls={lvl.walls}
+              openings={lvl.openings}
+              floorTexture={renderSettings.floorTexture}
+              floorColor={renderSettings.floorColor}
+              wallColor={renderSettings.wallColor}
+              showRoof={showRoof && idx === renderLevels.length - 1}
+              showBaseboards={showBaseboards && !isGardenView}
+              showDemolishedWalls={!activeRoom && Boolean(renderSettings.showDemolishedWalls3D)}
+              centerX={visibleData.centerX}
+              centerZ={visibleData.centerZ}
+              floorStrips={lvl.floorStrips}
+              showGroundPlane={lvl.showGroundPlane}
+              slabThickness={lvl.slabThickness}
+              stairCutouts={lvl.stairCutouts}
+            />
 
-        {visibleData.furniture.map((item) => (
-          <FurnitureMesh3D
-            key={item.id}
-            item={item}
-            centerX={visibleData.centerX}
-            centerZ={visibleData.centerZ}
-            walls={visibleData.walls}
-            openings={visibleData.openings}
-          />
+            {lvl.furniture.map((item) => (
+              <FurnitureMesh3D
+                key={item.id}
+                item={item}
+                centerX={visibleData.centerX}
+                centerZ={visibleData.centerZ}
+                walls={lvl.walls}
+                openings={lvl.openings}
+              />
+            ))}
+          </group>
         ))}
       </group>
 
@@ -755,7 +881,7 @@ const SceneContent: React.FC<{
       <CameraController
         mode={renderSettings.cameraMode}
         sceneRadius={visibleData.sceneRadius}
-        focusKey={activeRoom ? activeRoom.id : 'all'}
+        focusKey={activeRoom ? activeRoom.id : `all_${levelViewMode}_${renderLevels.length}`}
       />
 
       <PostProcessingPipeline

@@ -9,6 +9,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type * as THREE from 'three';
 import { HeaderWizard } from './components/HeaderWizard';
+import { LevelBar } from './components/LevelBar';
 import { LeftToolbar } from './components/LeftToolbar';
 import { RightPropertiesPanel } from './components/RightPropertiesPanel';
 import { Toast } from './components/Toast';
@@ -230,6 +231,7 @@ export const App: React.FC = () => {
   return (
     <div className="h-screen w-screen flex flex-col bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 overflow-hidden">
       <HeaderWizard />
+      <LevelBar />
 
       <div className="flex-1 flex min-h-0 overflow-hidden">
         <LeftToolbar

@@ -11,6 +11,7 @@ export const DEFAULT_FLOOR_COLORS: Record<FloorTextureType, string> = {
   parquet: '#b58352',
   piastrelle: '#dcd3c6',
   cemento: '#b4b8be',
+  prato: '#5b9446',
 };
 
 export interface PbrTextureSet {
@@ -422,6 +423,98 @@ function createConcreteTriplet(baseColor: string): FloorCanvasTriplet {
   return { diffuse, bump, roughness };
 }
 
+/** PRATO NATURALE / TAPPETO ERBOSO (1024px) con fili d'erba organici e micro-variazioni di tono */
+function createGrassTriplet(baseColor: string): FloorCanvasTriplet {
+  const size = 1024;
+  const diffuse = document.createElement('canvas');
+  const bump = document.createElement('canvas');
+  const roughness = document.createElement('canvas');
+  diffuse.width = bump.width = roughness.width = size;
+  diffuse.height = bump.height = roughness.height = size;
+
+  const ctx = diffuse.getContext('2d')!;
+  const bCtx = bump.getContext('2d')!;
+  const rCtx = roughness.getContext('2d')!;
+
+  const base = parseHexColor(baseColor, DEFAULT_FLOOR_COLORS.prato);
+  const rand = mulberry32(61803);
+
+  ctx.fillStyle = rgbCss(base[0] - 12, base[1] - 10, base[2] - 10);
+  ctx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = 'rgb(115,115,115)';
+  bCtx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = 'rgb(232,232,232)';
+  rCtx.fillRect(0, 0, size, size);
+
+  // Zone morbide naturali di variazione erbosa (luce/ombra prato)
+  for (let i = 0; i < 160; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const rad = 36 + rand() * 110;
+    const light = rand() > 0.45;
+    const grad = ctx.createRadialGradient(x, y, 4, x, y, rad);
+    grad.addColorStop(
+      0,
+      light
+        ? rgbCss(base[0] + 24, base[1] + 28, base[2] + 10, 0.18)
+        : rgbCss(base[0] - 26, base[1] - 24, base[2] - 18, 0.18)
+    );
+    grad.addColorStop(1, rgbCss(base[0], base[1], base[2], 0));
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(x, y, rad, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Migliaia di fili d'erba multi-direzionali
+  for (let i = 0; i < 9500; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const len = 5 + rand() * 13;
+    const ang = rand() * Math.PI * 2;
+    const dx = Math.cos(ang) * len;
+    const dy = Math.sin(ang) * len;
+    const shade = (rand() - 0.45) * 48;
+    const warm = (rand() - 0.5) * 16;
+
+    ctx.strokeStyle = rgbCss(
+      base[0] + shade * 0.75 + warm,
+      base[1] + shade,
+      base[2] + shade * 0.55,
+      0.55 + rand() * 0.35
+    );
+    ctx.lineWidth = 1 + rand() * 1.4;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + dx, y + dy);
+    ctx.stroke();
+
+    if (i % 2 === 0) {
+      const bv = clampByte(130 + shade * 1.8);
+      bCtx.strokeStyle = `rgba(${bv},${bv},${bv},0.55)`;
+      bCtx.lineWidth = 1.4;
+      bCtx.beginPath();
+      bCtx.moveTo(x, y);
+      bCtx.lineTo(x + dx, y + dy);
+      bCtx.stroke();
+    }
+  }
+
+  // Piccoli ciuffi d'ombra e variabilità roughness
+  for (let i = 0; i < 450; i++) {
+    const x = rand() * size;
+    const y = rand() * size;
+    const r = 2 + rand() * 5;
+    const rv = clampByte(208 + rand() * 40);
+    rCtx.fillStyle = `rgba(${rv},${rv},${rv},0.35)`;
+    rCtx.beginPath();
+    rCtx.arc(x, y, r, 0, Math.PI * 2);
+    rCtx.fill();
+  }
+
+  return { diffuse, bump, roughness };
+}
+
 /** INTONACO PARETI (512px) — bumpMap + roughnessMap finissimo per pareti reali */
 function createPlasterMaps(): { bump: HTMLCanvasElement; roughness: HTMLCanvasElement } {
   const size = 512;
@@ -692,7 +785,9 @@ export function getFloorPbrTextures(
         ? createParquetTriplet(resolvedColor)
         : type === 'piastrelle'
           ? createTilesTriplet(resolvedColor)
-          : createConcreteTriplet(resolvedColor);
+          : type === 'prato'
+            ? createGrassTriplet(resolvedColor)
+            : createConcreteTriplet(resolvedColor);
     if (floorCache.size >= MAX_CACHE_ENTRIES) {
       const oldest = floorCache.keys().next().value;
       if (oldest) floorCache.delete(oldest);

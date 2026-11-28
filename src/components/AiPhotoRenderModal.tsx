@@ -82,7 +82,9 @@ export const AiPhotoRenderModal: React.FC<AiPhotoRenderModalProps> = ({
       ? `realistic oak wood parquet planks matching the exact tone in the image${floorColorHex ? ` (approx. ${floorColorHex})` : ''}`
       : project.renderSettings.floorTexture === 'piastrelle'
         ? `realistic matte porcelain stoneware floor tiles with subtle grout lines matching the exact tone in the image${floorColorHex ? ` (approx. ${floorColorHex})` : ''}`
-        : `realistic smooth architectural micro-cement concrete flooring matching the exact tone in the image${floorColorHex ? ` (approx. ${floorColorHex})` : ''}`;
+        : project.renderSettings.floorTexture === 'prato'
+          ? `lush realistic natural garden lawn grass matching the exact tone in the image${floorColorHex ? ` (approx. ${floorColorHex})` : ''}`
+          : `realistic smooth architectural micro-cement concrete flooring matching the exact tone in the image${floorColorHex ? ` (approx. ${floorColorHex})` : ''}`;
 
   const cameraModeDesc = useMemo(() => {
     switch (project.renderSettings.cameraMode) {

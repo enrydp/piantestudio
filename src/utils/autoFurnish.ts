@@ -17,7 +17,8 @@ export type AutoRoomType =
   | 'camera_matrimoniale'
   | 'camera_singola'
   | 'bagno'
-  | 'studio';
+  | 'studio'
+  | 'giardino';
 
 export const AUTO_ROOM_OPTIONS: { id: AutoRoomType; label: string; desc: string }[] = [
   { id: 'soggiorno', label: 'Soggiorno', desc: 'Divano, tavolino, mobile TV, poltrona, pianta' },
@@ -26,6 +27,11 @@ export const AUTO_ROOM_OPTIONS: { id: AutoRoomType; label: string; desc: string 
   { id: 'camera_singola', label: 'Camera singola', desc: 'Letto singolo, comodino, scrivania, armadio' },
   { id: 'bagno', label: 'Bagno', desc: 'Lavabo, WC, doccia e lavatrice' },
   { id: 'studio', label: 'Studio', desc: 'Scrivania, sedia, libreria, poltrona, pianta' },
+  {
+    id: 'giardino',
+    label: 'Giardino / Terrazzo',
+    desc: 'Prato, pergola, tavolo esterno con 4 sedie, divano lounge, barbecue, alberi e siepi',
+  },
 ];
 
 export interface RoomBox {
@@ -98,6 +104,25 @@ export function detectRoomBoxAtPoint(point: Point2D, walls: Wall[]): RoomBox {
 
     const db = rayIntersect(point.x, point.y, 0, 1, w);
     if (db !== null) bottomHit = Math.min(bottomHit, point.y + db);
+  }
+
+  const isOutsideWalls =
+    point.x < fallback.minX ||
+    point.x > fallback.maxX ||
+    point.y < fallback.minY ||
+    point.y > fallback.maxY;
+
+  if (isOutsideWalls) {
+    return {
+      minX: point.x - 2.8,
+      maxX: point.x + 2.8,
+      minY: point.y - 2.2,
+      maxY: point.y + 2.2,
+      width: 5.6,
+      height: 4.4,
+      centerX: point.x,
+      centerY: point.y,
+    };
   }
 
   const minX = Number.isFinite(leftHit) ? leftHit : fallback.minX + 0.2;
@@ -231,6 +256,43 @@ export function generateAutoFurnishLayout(
       if (box.width >= 3.0) {
         push('armchair', box.maxX - 0.55 - pad, box.maxY - 0.55 - pad, 315);
       }
+      break;
+    }
+
+    case 'giardino': {
+      // Prato base esteso sull'area giardino
+      const lawn = makeItem('garden-lawn', cx, cy, 0, idGen);
+      if (lawn) {
+        lawn.width = Number(Math.max(2.6, Math.min(8, box.width - 0.1)).toFixed(2));
+        lawn.depth = Number(Math.max(2.2, Math.min(7, box.height - 0.1)).toFixed(2));
+        items.push(lawn);
+      }
+      // Pergola + tavolo da esterno con 4 sedie
+      const diningX = box.width >= 5.0 ? cx - 1.15 : cx;
+      const diningY = cy;
+      if (box.width >= 3.4 && box.height >= 3.2) {
+        push('garden-pergola', diningX, diningY, 0);
+      }
+      push('garden-table', diningX, diningY, 0);
+      push('garden-chair', diningX - 0.48, diningY - 0.82, 0);
+      push('garden-chair', diningX + 0.48, diningY - 0.82, 0);
+      push('garden-chair', diningX - 0.48, diningY + 0.82, 180);
+      push('garden-chair', diningX + 0.48, diningY + 0.82, 180);
+
+      // Zona relax / BBQ laterale se c'è spazio
+      if (box.width >= 4.8) {
+        push('garden-bbq', Math.min(box.maxX - 0.8, diningX + 2.3), box.minY + 0.55 + pad, 0);
+        push('garden-sofa', Math.min(box.maxX - 1.15, diningX + 2.3), box.maxY - 0.75 - pad, 180);
+      } else {
+        push('garden-bbq', box.maxX - 0.75 - pad, box.minY + 0.45 + pad, 0);
+      }
+
+      // Verde e illuminazione perimetrale
+      push('garden-hedge', cx, box.minY + 0.3 + pad, 0);
+      push('garden-tree', box.minX + 0.85, box.minY + 0.85, 0);
+      push('garden-planter', box.minX + 0.75, box.maxY - 0.35 - pad, 0);
+      push('garden-lamp', box.minX + 0.35, cy, 0);
+      push('garden-lamp', box.maxX - 0.35, cy, 0);
       break;
     }
   }

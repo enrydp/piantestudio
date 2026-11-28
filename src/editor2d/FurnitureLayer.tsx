@@ -718,6 +718,523 @@ const FurniturePlanDetail: React.FC<{
     );
   }
 
+  if (t === 'garden_lawn') {
+    const cols = Math.max(3, Math.min(8, Math.floor(w / 55)));
+    const rows = Math.max(2, Math.min(6, Math.floor(d / 55)));
+    return (
+      <>
+        <Rect
+          x={-hw + 6}
+          y={-hd + 6}
+          width={Math.max(10, w - 12)}
+          height={Math.max(10, d - 12)}
+          cornerRadius={3}
+          stroke="#2f6b3a"
+          strokeWidth={1}
+          dash={[6, 5]}
+          opacity={0.55}
+        />
+        {Array.from({ length: cols }).map((_, i) =>
+          Array.from({ length: rows }).map((__, j) => {
+            const gx = -hw + ((i + 0.5) / cols) * w;
+            const gy = -hd + ((j + 0.5) / rows) * d;
+            return (
+              <Line
+                key={`g_${i}_${j}`}
+                points={[gx - 4, gy + 3, gx - 2, gy - 3, gx, gy + 3, gx + 2, gy - 4, gx + 4, gy + 3]}
+                stroke="#1e5628"
+                strokeWidth={1}
+                opacity={0.4}
+              />
+            );
+          })
+        )}
+      </>
+    );
+  }
+
+  if (t === 'garden_deck') {
+    const planks = Math.max(4, Math.min(14, Math.floor(d / 18)));
+    return (
+      <>
+        {Array.from({ length: planks - 1 }).map((_, i) => {
+          const py = -hd + ((i + 1) / planks) * d;
+          return (
+            <Line
+              key={`dk_${i}`}
+              points={[-hw + 2, py, hw - 2, py]}
+              stroke={stroke}
+              strokeWidth={0.9}
+              opacity={0.45}
+            />
+          );
+        })}
+        <Rect
+          x={-hw + 3}
+          y={-hd + 3}
+          width={Math.max(8, w - 6)}
+          height={Math.max(8, d - 6)}
+          stroke={stroke}
+          strokeWidth={1}
+          opacity={0.35}
+        />
+      </>
+    );
+  }
+
+  if (t === 'garden_pool') {
+    const rim = Math.max(8, Math.min(18, Math.min(w, d) * 0.08));
+    const iw = Math.max(16, w - rim * 2);
+    const id = Math.max(16, d - rim * 2);
+    return (
+      <>
+        {/* Bordo pavimentato piscina */}
+        <Rect
+          x={-hw}
+          y={-hd}
+          width={w}
+          height={d}
+          cornerRadius={6}
+          fill="#e2ddd3"
+          stroke={stroke}
+          strokeWidth={1.2}
+        />
+        {/* Vasca acqua azzurra */}
+        <Rect
+          x={-iw / 2}
+          y={-id / 2}
+          width={iw}
+          height={id}
+          cornerRadius={4}
+          fill={item.color}
+          opacity={0.88}
+          stroke="#0284c7"
+          strokeWidth={1.3}
+        />
+        {/* Riflessi/onde acqua */}
+        {[-0.25, 0, 0.25].map((ry, idx) => (
+          <Line
+            key={`wv_${idx}`}
+            points={[
+              -iw * 0.34,
+              id * ry,
+              -iw * 0.14,
+              id * ry - 4,
+              iw * 0.08,
+              id * ry + 4,
+              iw * 0.32,
+              id * ry - 2,
+            ]}
+            stroke="#e0f2fe"
+            strokeWidth={1.5}
+            opacity={0.75}
+            tension={0.4}
+          />
+        ))}
+        {/* Scaletta piscina sul lato destro */}
+        <Line points={[iw / 2 - 12, -10, iw / 2 + 2, -10]} stroke="#475569" strokeWidth={2} />
+        <Line points={[iw / 2 - 12, 10, iw / 2 + 2, 10]} stroke="#475569" strokeWidth={2} />
+        <Line points={[iw / 2 - 8, -10, iw / 2 - 8, 10]} stroke="#64748b" strokeWidth={1.4} />
+        <Line points={[iw / 2 - 3, -10, iw / 2 - 3, 10]} stroke="#64748b" strokeWidth={1.4} />
+      </>
+    );
+  }
+
+  if (t === 'garden_pergola') {
+    const slats = Math.max(5, Math.min(12, Math.floor(d / 28)));
+    const post = 9;
+    return (
+      <>
+        {/* Listelli copertura pergola */}
+        {Array.from({ length: slats }).map((_, i) => {
+          const sy = -hd + ((i + 0.5) / slats) * d;
+          return (
+            <Line
+              key={`pg_${i}`}
+              points={[-hw + 4, sy, hw - 4, sy]}
+              stroke={stroke}
+              strokeWidth={1.2}
+              dash={[6, 4]}
+              opacity={0.55}
+            />
+          );
+        })}
+        {/* 4 pilastri angolari */}
+        {[
+          [-hw, -hd],
+          [hw - post, -hd],
+          [-hw, hd - post],
+          [hw - post, hd - post],
+        ].map(([px, py], idx) => (
+          <Rect
+            key={`pp_${idx}`}
+            x={px}
+            y={py}
+            width={post}
+            height={post}
+            fill={item.color}
+            stroke={stroke}
+            strokeWidth={1.2}
+          />
+        ))}
+      </>
+    );
+  }
+
+  if (t === 'garden_umbrella') {
+    const r = Math.min(hw, hd) * 0.96;
+    const spokes = 8;
+    return (
+      <>
+        {Array.from({ length: spokes }).map((_, i) => {
+          const a = (i / spokes) * Math.PI * 2;
+          return (
+            <Line
+              key={`um_${i}`}
+              points={[0, 0, Math.cos(a) * r, Math.sin(a) * r]}
+              stroke={stroke}
+              strokeWidth={1}
+              opacity={0.55}
+            />
+          );
+        })}
+        <Circle x={0} y={0} radius={5} fill="#475569" stroke={stroke} strokeWidth={1} />
+      </>
+    );
+  }
+
+  if (t === 'garden_table') {
+    const slats = 5;
+    return (
+      <>
+        {Array.from({ length: slats - 1 }).map((_, i) => {
+          const sy = -hd + ((i + 1) / slats) * d;
+          return (
+            <Line
+              key={`gt_${i}`}
+              points={[-hw + 4, sy, hw - 4, sy]}
+              stroke={stroke}
+              strokeWidth={0.9}
+              opacity={0.5}
+            />
+          );
+        })}
+        <Rect
+          x={-hw + 4}
+          y={-hd + 4}
+          width={Math.max(8, w - 8)}
+          height={Math.max(8, d - 8)}
+          stroke={stroke}
+          strokeWidth={1}
+          opacity={0.4}
+        />
+      </>
+    );
+  }
+
+  if (t === 'garden_chair') {
+    const backD = Math.min(d * 0.24, 12);
+    const armW = Math.min(w * 0.16, 8);
+    return (
+      <>
+        <Rect x={-hw} y={-hd} width={w} height={backD} fill="rgba(0,0,0,0.18)" stroke={stroke} strokeWidth={1} />
+        <Rect x={-hw} y={-hd + backD} width={armW} height={d - backD} fill="rgba(0,0,0,0.12)" stroke={stroke} strokeWidth={1} />
+        <Rect x={hw - armW} y={-hd + backD} width={armW} height={d - backD} fill="rgba(0,0,0,0.12)" stroke={stroke} strokeWidth={1} />
+      </>
+    );
+  }
+
+  if (t === 'garden_sofa') {
+    const backD = Math.min(d * 0.25, 20);
+    const armW = Math.min(w * 0.12, 14);
+    const seatW = (w - armW * 2) / 3;
+    return (
+      <>
+        <Rect x={-hw} y={-hd} width={w} height={backD} fill="rgba(120,82,48,0.28)" stroke={stroke} strokeWidth={1} />
+        <Rect x={-hw} y={-hd + backD} width={armW} height={d - backD} fill="rgba(120,82,48,0.22)" stroke={stroke} strokeWidth={1} />
+        <Rect x={hw - armW} y={-hd + backD} width={armW} height={d - backD} fill="rgba(120,82,48,0.22)" stroke={stroke} strokeWidth={1} />
+        <Line points={[-hw + armW + seatW, -hd + backD, -hw + armW + seatW, hd]} stroke={stroke} strokeWidth={1} opacity={0.65} />
+        <Line points={[-hw + armW + seatW * 2, -hd + backD, -hw + armW + seatW * 2, hd]} stroke={stroke} strokeWidth={1} opacity={0.65} />
+      </>
+    );
+  }
+
+  if (t === 'garden_sunbed') {
+    const backH = d * 0.34;
+    return (
+      <>
+        {/* Schienale reclinabile */}
+        <Rect
+          x={-hw + 4}
+          y={-hd + 4}
+          width={Math.max(8, w - 8)}
+          height={Math.max(10, backH - 4)}
+          cornerRadius={3}
+          fill="rgba(255,255,255,0.45)"
+          stroke={stroke}
+          strokeWidth={1}
+        />
+        {/* Cuscino poggiatesta */}
+        <Rect
+          x={-hw + 10}
+          y={-hd + 10}
+          width={Math.max(8, w - 20)}
+          height={Math.min(18, d * 0.1)}
+          cornerRadius={4}
+          fill="#ffffff"
+          opacity={0.85}
+          stroke={stroke}
+          strokeWidth={1}
+        />
+        {/* Giunzione reclinabile */}
+        <Line points={[-hw + 2, -hd + backH + 4, hw - 2, -hd + backH + 4]} stroke={stroke} strokeWidth={1.3} />
+      </>
+    );
+  }
+
+  if (t === 'garden_bench') {
+    return (
+      <>
+        <Rect x={-hw} y={-hd} width={w} height={Math.max(8, d * 0.24)} fill="rgba(0,0,0,0.18)" stroke={stroke} strokeWidth={1} />
+        {[-0.08, 0.18].map((ry, idx) => (
+          <Line
+            key={`bn_${idx}`}
+            points={[-hw + 6, d * ry, hw - 6, d * ry]}
+            stroke={stroke}
+            strokeWidth={1}
+            opacity={0.55}
+          />
+        ))}
+        <Rect x={-hw} y={-hd} width={7} height={d} fill="#334155" opacity={0.65} />
+        <Rect x={hw - 7} y={-hd} width={7} height={d} fill="#334155" opacity={0.65} />
+      </>
+    );
+  }
+
+  if (t === 'garden_bbq') {
+    const grillW = w * 0.5;
+    const grillH = d * 0.72;
+    return (
+      <>
+        {/* Griglia centrale */}
+        <Rect
+          x={-grillW / 2}
+          y={-grillH / 2}
+          width={grillW}
+          height={grillH}
+          cornerRadius={3}
+          fill="#1e293b"
+          stroke={stroke}
+          strokeWidth={1.2}
+        />
+        {[-0.3, -0.1, 0.1, 0.3].map((rx, idx) => (
+          <Line
+            key={`bq_${idx}`}
+            points={[grillW * rx, -grillH / 2 + 3, grillW * rx, grillH / 2 - 3]}
+            stroke="#94a3b8"
+            strokeWidth={1.2}
+          />
+        ))}
+        {/* Manopole frontali */}
+        {[-10, 0, 10].map((kx, idx) => (
+          <Circle key={`kn_${idx}`} x={kx} y={hd - 5} radius={2.5} fill="#ef4444" />
+        ))}
+      </>
+    );
+  }
+
+  if (t === 'garden_tree') {
+    const r = Math.min(hw, hd) * 0.88;
+    const lobes = 7;
+    return (
+      <>
+        {Array.from({ length: lobes }).map((_, i) => {
+          const a = (i / lobes) * Math.PI * 2;
+          return (
+            <Circle
+              key={`tr_${i}`}
+              x={Math.cos(a) * r * 0.42}
+              y={Math.sin(a) * r * 0.42}
+              radius={r * 0.48}
+              fill={i % 2 === 0 ? '#3d7a42' : '#4d8f52'}
+              opacity={0.72}
+              stroke="#1e4620"
+              strokeWidth={0.9}
+            />
+          );
+        })}
+        <Circle x={0} y={0} radius={Math.max(4, r * 0.14)} fill="#6b4423" stroke="#3f2713" strokeWidth={1} />
+      </>
+    );
+  }
+
+  if (t === 'garden_hedge') {
+    const count = Math.max(3, Math.min(9, Math.round(w / Math.max(20, d * 0.85))));
+    const r = Math.min(hd * 0.92, (w / count) * 0.62);
+    return (
+      <>
+        {Array.from({ length: count }).map((_, i) => {
+          const cx = -hw + ((i + 0.5) / count) * w;
+          return (
+            <Circle
+              key={`hg_${i}`}
+              x={cx}
+              y={i % 2 === 0 ? -2 : 2}
+              radius={r}
+              fill={i % 2 === 0 ? '#2f6b3a' : '#3a7d44'}
+              stroke="#1b4322"
+              strokeWidth={1}
+              opacity={0.85}
+            />
+          );
+        })}
+      </>
+    );
+  }
+
+  if (t === 'garden_planter') {
+    const count = Math.max(2, Math.min(5, Math.round(w / 32)));
+    const r = Math.min(hd * 0.62, 14);
+    return (
+      <>
+        <Rect
+          x={-hw + 4}
+          y={-hd + 4}
+          width={Math.max(8, w - 8)}
+          height={Math.max(8, d - 8)}
+          cornerRadius={2}
+          fill="#5c4033"
+          opacity={0.65}
+        />
+        {Array.from({ length: count }).map((_, i) => {
+          const px = -hw + ((i + 0.5) / count) * w;
+          return (
+            <React.Fragment key={`pl_${i}`}>
+              <Circle x={px} y={0} radius={r} fill="#3f7d4c" stroke="#1e4d2b" strokeWidth={1} />
+              <Circle x={px + 2} y={-2} radius={2.6} fill={i % 2 === 0 ? '#f472b6' : '#fbbf24'} />
+            </React.Fragment>
+          );
+        })}
+      </>
+    );
+  }
+
+  if (t === 'garden_fence') {
+    const posts = Math.max(3, Math.min(10, Math.round(w / 45)));
+    return (
+      <>
+        <Line points={[-hw, 0, hw, 0]} stroke={stroke} strokeWidth={2} />
+        {Array.from({ length: posts }).map((_, i) => {
+          const px = -hw + (i / Math.max(1, posts - 1)) * w;
+          return (
+            <Rect
+              key={`fn_${i}`}
+              x={px - 3.5}
+              y={-Math.max(4, hd)}
+              width={7}
+              height={Math.max(8, d)}
+              fill={item.color}
+              stroke={stroke}
+              strokeWidth={1}
+            />
+          );
+        })}
+      </>
+    );
+  }
+
+  if (t === 'garden_lamp') {
+    const r = Math.min(hw, hd) * 0.78;
+    return (
+      <>
+        <Circle x={0} y={0} radius={r} fill="#fef08a" stroke="#ca8a04" strokeWidth={1.4} opacity={0.9} />
+        <Circle x={0} y={0} radius={r * 0.4} fill="#ffffff" />
+      </>
+    );
+  }
+
+  if (t === 'garden_firepit') {
+    const r = Math.min(hw, hd) * 0.85;
+    return (
+      <>
+        <Circle x={0} y={0} radius={r * 0.66} fill="#1e293b" stroke="#475569" strokeWidth={1.3} />
+        <Line points={[-r * 0.35, -r * 0.25, r * 0.35, r * 0.25]} stroke="#78350f" strokeWidth={3} />
+        <Line points={[r * 0.35, -r * 0.25, -r * 0.35, r * 0.25]} stroke="#92400e" strokeWidth={3} />
+        <Circle x={0} y={0} radius={r * 0.32} fill="#f97316" opacity={0.9} />
+        <Circle x={0} y={0} radius={r * 0.16} fill="#fde047" />
+      </>
+    );
+  }
+
+  if (t === 'fireplace_classic' || t === 'fireplace_modern' || t === 'fireplace_bio') {
+    const boxW = t === 'fireplace_modern' ? w * 0.76 : w * 0.62;
+    const boxD = Math.max(10, d * 0.56);
+    return (
+      <>
+        {/* Basamento / mensola focolare */}
+        <Rect
+          x={-hw + 3}
+          y={-hd + 3}
+          width={Math.max(10, w - 6)}
+          height={Math.max(8, d - 6)}
+          cornerRadius={2}
+          stroke={stroke}
+          strokeWidth={1}
+          opacity={0.5}
+        />
+        {/* Camera di combustione / bruciatore */}
+        <Rect
+          x={-boxW / 2}
+          y={-boxD / 2 + 2}
+          width={boxW}
+          height={boxD}
+          cornerRadius={2}
+          fill="#1e293b"
+          stroke={stroke}
+          strokeWidth={1.2}
+        />
+        {/* Fiamma stilizzata arancio-oro */}
+        <Line
+          points={[-boxW * 0.36, 2, boxW * 0.36, 2]}
+          stroke="#f97316"
+          strokeWidth={t === 'fireplace_modern' ? 3.5 : 4.5}
+          lineCap="round"
+        />
+        <Line
+          points={[-boxW * 0.22, 2, boxW * 0.22, 2]}
+          stroke="#fde047"
+          strokeWidth={2}
+          lineCap="round"
+        />
+      </>
+    );
+  }
+
+  if (t === 'fireplace_corner') {
+    return (
+      <>
+        {/* Corpo angolare smussato */}
+        <Line
+          points={[-hw, -hd, hw, -hd, hw, -hd + d * 0.3, -hw + w * 0.3, hd, -hw, hd]}
+          closed
+          fill="rgba(0,0,0,0.08)"
+          stroke={stroke}
+          strokeWidth={1.4}
+        />
+        {/* Bocca focolare diagonale */}
+        <Line
+          points={[hw * 0.55, -hd + d * 0.28, -hw + w * 0.28, hd * 0.55]}
+          stroke="#1e293b"
+          strokeWidth={4}
+          lineCap="round"
+        />
+        {/* Bagliore fiamma */}
+        <Circle x={-hw * 0.12} y={-hd * 0.12} radius={Math.min(hw, hd) * 0.28} fill="#f97316" opacity={0.85} />
+        <Circle x={-hw * 0.12} y={-hd * 0.12} radius={Math.min(hw, hd) * 0.13} fill="#fde047" />
+      </>
+    );
+  }
+
   return null;
 };
 
@@ -737,12 +1254,15 @@ export const FurnitureLayer: React.FC<FurnitureLayerProps> = ({
 }) => {
   const selectedSet = new Set(selectedIds);
 
-  // Disegna sempre i tappeti sotto agli altri mobili così tavoli e divani risultano sopra
-  const orderedFurniture = [...furniture].sort((a, b) => {
-    const aRug = a.geometryType === 'rug' ? 0 : 1;
-    const bRug = b.geometryType === 'rug' ? 0 : 1;
-    return aRug - bRug;
-  });
+  // Disegna prima superfici a terra (tappeti, prato, pedane), poi pergole, poi gli arredi sopra
+  const getLayerOrder = (gt: Furniture['geometryType']) => {
+    if (gt === 'rug' || gt === 'garden_lawn' || gt === 'garden_deck') return 0;
+    if (gt === 'garden_pergola') return 1;
+    return 2;
+  };
+  const orderedFurniture = [...furniture].sort(
+    (a, b) => getLayerOrder(a.geometryType) - getLayerOrder(b.geometryType)
+  );
 
   return (
     <Group>
@@ -757,8 +1277,16 @@ export const FurnitureLayer: React.FC<FurnitureLayerProps> = ({
         const isRound =
           item.geometryType === 'plant' ||
           item.geometryType === 'dining_table_round' ||
-          item.geometryType === 'water_heater';
-        const isRug = item.geometryType === 'rug';
+          item.geometryType === 'water_heater' ||
+          item.geometryType === 'garden_umbrella' ||
+          item.geometryType === 'garden_tree' ||
+          item.geometryType === 'garden_lamp' ||
+          item.geometryType === 'garden_firepit';
+        const isRug =
+          item.geometryType === 'rug' ||
+          item.geometryType === 'garden_lawn' ||
+          item.geometryType === 'garden_deck';
+        const isCanopy = item.geometryType === 'garden_pergola';
 
         const lShapePts = isLShaped
           ? getLShapePoints(
@@ -867,7 +1395,7 @@ export const FurnitureLayer: React.FC<FurnitureLayerProps> = ({
                 height={d}
                 cornerRadius={isRound ? Math.min(w, d) / 2 : 4}
                 fill={hasConflict ? 'rgba(239, 68, 68, 0.28)' : item.color}
-                opacity={hasConflict ? 1 : isRug ? 0.58 : 0.88}
+                opacity={hasConflict ? 1 : isCanopy ? 0.24 : isRug ? 0.58 : 0.88}
                 stroke={strokeColor}
                 strokeWidth={hasConflict || isSelected ? 2.5 : isRug ? 1 : 1.3}
               />
