@@ -1235,6 +1235,113 @@ const FurniturePlanDetail: React.FC<{
     );
   }
 
+  if (t === 'balcony_railing' || t === 'balcony_glass' || t === 'balcony_wall' || t === 'terrace_slab') {
+    const sides = item.balconySides ?? '3_sides';
+    const hasFront = sides !== 'none';
+    const hasLeft = sides === '3_sides' || sides === '2_left' || sides === '4_all';
+    const hasRight = sides === '3_sides' || sides === '2_right' || sides === '4_all';
+    const hasBack = sides === '4_all';
+
+    const tileCols = Math.max(3, Math.min(12, Math.floor(w / 42)));
+    const tileRows = Math.max(2, Math.min(8, Math.floor(d / 42)));
+    const railColor =
+      t === 'balcony_glass' || t === 'terrace_slab'
+        ? '#0284c7'
+        : t === 'balcony_wall'
+          ? '#475569'
+          : '#1e293b';
+    const railThick = t === 'balcony_wall' ? 7 : 4.5;
+
+    return (
+      <>
+        {/* Griglia piastrelle da esterno */}
+        {Array.from({ length: tileCols - 1 }).map((_, i) => {
+          const tx = -hw + ((i + 1) / tileCols) * w;
+          return (
+            <Line
+              key={`btc_${i}`}
+              points={[tx, -hd + 2, tx, hd - 2]}
+              stroke={stroke}
+              strokeWidth={0.6}
+              opacity={0.28}
+            />
+          );
+        })}
+        {Array.from({ length: tileRows - 1 }).map((_, i) => {
+          const ty = -hd + ((i + 1) / tileRows) * d;
+          return (
+            <Line
+              key={`btr_${i}`}
+              points={[-hw + 2, ty, hw - 2, ty]}
+              stroke={stroke}
+              strokeWidth={0.6}
+              opacity={0.28}
+            />
+          );
+        })}
+
+        {/* Parapetti sui lati attivi (front = +Y in Konva, back = -Y lato muro) */}
+        {hasFront && (
+          <Rect
+            x={-hw}
+            y={hd - railThick}
+            width={w}
+            height={railThick}
+            fill={railColor}
+            opacity={t === 'balcony_glass' || t === 'terrace_slab' ? 0.65 : 0.82}
+          />
+        )}
+        {hasLeft && (
+          <Rect
+            x={-hw}
+            y={-hd}
+            width={railThick}
+            height={d}
+            fill={railColor}
+            opacity={t === 'balcony_glass' || t === 'terrace_slab' ? 0.65 : 0.82}
+          />
+        )}
+        {hasRight && (
+          <Rect
+            x={hw - railThick}
+            y={-hd}
+            width={railThick}
+            height={d}
+            fill={railColor}
+            opacity={t === 'balcony_glass' || t === 'terrace_slab' ? 0.65 : 0.82}
+          />
+        )}
+        {hasBack && (
+          <Rect
+            x={-hw}
+            y={-hd}
+            width={w}
+            height={railThick}
+            fill={railColor}
+            opacity={t === 'balcony_glass' || t === 'terrace_slab' ? 0.65 : 0.82}
+          />
+        )}
+        {/* Piletta scarico pioggia simbolica */}
+        <Circle x={hw - 16} y={hd - 16} radius={3.2} stroke={stroke} strokeWidth={1} opacity={0.5} />
+      </>
+    );
+  }
+
+  if (t === 'railing_metal' || t === 'railing_glass' || t === 'parapet_wall') {
+    const posts = Math.max(2, Math.min(10, Math.round(w / 45)));
+    const accent = t === 'railing_glass' ? '#0284c7' : t === 'parapet_wall' ? '#64748b' : '#1e293b';
+    return (
+      <>
+        <Line points={[-hw, 0, hw, 0]} stroke={accent} strokeWidth={t === 'parapet_wall' ? 4 : 2.2} />
+        {t !== 'parapet_wall' &&
+          Array.from({ length: posts }).map((_, i) => {
+            const px = -hw + (i / Math.max(1, posts - 1)) * w;
+            return <Circle key={`rlp_${i}`} x={px} y={0} radius={2.6} fill={accent} />;
+          })}
+      </>
+    );
+  }
+
   return null;
 };
 
@@ -1254,9 +1361,19 @@ export const FurnitureLayer: React.FC<FurnitureLayerProps> = ({
 }) => {
   const selectedSet = new Set(selectedIds);
 
-  // Disegna prima superfici a terra (tappeti, prato, pedane), poi pergole, poi gli arredi sopra
+  // Disegna prima superfici a terra (tappeti, prato, pedane, balconi/terrazze), poi pergole, poi gli arredi sopra
   const getLayerOrder = (gt: Furniture['geometryType']) => {
-    if (gt === 'rug' || gt === 'garden_lawn' || gt === 'garden_deck') return 0;
+    if (
+      gt === 'rug' ||
+      gt === 'garden_lawn' ||
+      gt === 'garden_deck' ||
+      gt === 'balcony_railing' ||
+      gt === 'balcony_glass' ||
+      gt === 'balcony_wall' ||
+      gt === 'terrace_slab'
+    ) {
+      return 0;
+    }
     if (gt === 'garden_pergola') return 1;
     return 2;
   };
@@ -1285,7 +1402,11 @@ export const FurnitureLayer: React.FC<FurnitureLayerProps> = ({
         const isRug =
           item.geometryType === 'rug' ||
           item.geometryType === 'garden_lawn' ||
-          item.geometryType === 'garden_deck';
+          item.geometryType === 'garden_deck' ||
+          item.geometryType === 'balcony_railing' ||
+          item.geometryType === 'balcony_glass' ||
+          item.geometryType === 'balcony_wall' ||
+          item.geometryType === 'terrace_slab';
         const isCanopy = item.geometryType === 'garden_pergola';
 
         const lShapePts = isLShaped

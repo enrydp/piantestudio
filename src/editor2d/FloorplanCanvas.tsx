@@ -874,13 +874,19 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
                     f.geometryType === 'kitchen_linear' ||
                     f.geometryType === 'kitchen_l' ||
                     f.geometryType === 'kitchen_peninsula' ||
-                    f.geometryType === 'kitchen_island'
+                    f.geometryType === 'kitchen_island' ||
+                    f.geometryType === 'balcony_railing' ||
+                    f.geometryType === 'balcony_glass' ||
+                    f.geometryType === 'balcony_wall' ||
+                    f.geometryType === 'terrace_slab'
                 )
                 .map((f) => {
                   const p = pointMetersToWorld({ x: f.x, y: f.y });
                   const w = metersToWorld(f.width);
                   const d = metersToWorld(f.depth);
                   const isStair = f.geometryType.startsWith('stairs_');
+                  const isBalcony =
+                    f.geometryType.startsWith('balcony_') || f.geometryType === 'terrace_slab';
                   return (
                     <Group key={`gf_${f.id}`} x={p.x} y={p.y} rotation={f.rotation}>
                       <Rect
@@ -888,22 +894,28 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
                         y={-d / 2}
                         width={w}
                         height={d}
-                        fill={isStair ? 'rgba(245,158,11,0.28)' : 'rgba(14,165,233,0.22)'}
-                        stroke={isStair ? '#d97706' : '#0284c7'}
+                        fill={
+                          isStair
+                            ? 'rgba(245,158,11,0.28)'
+                            : isBalcony
+                              ? 'rgba(20,184,166,0.16)'
+                              : 'rgba(14,165,233,0.22)'
+                        }
+                        stroke={isStair ? '#d97706' : isBalcony ? '#0d9488' : '#0284c7'}
                         strokeWidth={1.6}
                         dash={[6, 4]}
                         cornerRadius={3}
                       />
-                      {isStair && (
+                      {(isStair || isBalcony) && (
                         <Text
                           x={-w / 2}
                           y={-6}
                           width={w}
                           align="center"
-                          text="SCALA"
-                          fontSize={10}
+                          text={isStair ? 'SCALA' : 'BALCONE / TERRAZZA'}
+                          fontSize={9}
                           fontStyle="bold"
-                          fill="#b45309"
+                          fill={isStair ? '#b45309' : '#0f766e'}
                         />
                       )}
                     </Group>

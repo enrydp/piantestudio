@@ -1194,6 +1194,48 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
                   </div>
                 )}
 
+                {/* Configurazione lati parapetto per balconi e terrazze */}
+                {(selectedFurniture.geometryType === 'balcony_railing' ||
+                  selectedFurniture.geometryType === 'balcony_glass' ||
+                  selectedFurniture.geometryType === 'balcony_wall' ||
+                  selectedFurniture.geometryType === 'terrace_slab') && (
+                  <div className="space-y-1">
+                    <span className="text-[11px] text-slate-500">Lati con parapetto</span>
+                    <div className="grid grid-cols-2 gap-1">
+                      {(
+                        [
+                          { value: '3_sides', label: '3 lati (Sbalzo)' },
+                          { value: '1_front', label: 'Solo fronte (Loggia)' },
+                          { value: '2_left', label: 'Angolo Sx' },
+                          { value: '2_right', label: 'Angolo Dx' },
+                          { value: '4_all', label: '4 lati (Terrazza)' },
+                          { value: 'none', label: 'Solo soletta' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = (selectedFurniture.balconySides ?? '3_sides') === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() =>
+                              updateFurniture(selectedFurniture.id, {
+                                balconySides: opt.value,
+                              })
+                            }
+                            className={`py-1 px-1.5 rounded-lg text-[10px] font-semibold border transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-blue-600 text-white border-blue-600'
+                                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
                 {/* Scelta lato angolo / penisola per mobili a L */}
                 {(selectedFurniture.geometryType === 'kitchen_l' ||
                   selectedFurniture.geometryType === 'kitchen_peninsula' ||

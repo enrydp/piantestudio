@@ -1013,6 +1013,14 @@ export function estimateMepAndPaint(
       pushExt('outlet_ded_25', `Linea ${f.name}`, f.x, f.y);
     } else if (f.geometryType === 'fireplace_modern') {
       pushExt('outlet_std', 'Presa caminetto elettrico', f.x, f.y);
+    } else if (
+      f.geometryType === 'balcony_railing' ||
+      f.geometryType === 'balcony_glass' ||
+      f.geometryType === 'balcony_wall' ||
+      f.geometryType === 'terrace_slab'
+    ) {
+      pushExt('light', `Applique esterna (${f.name})`, f.x, f.y - f.depth * 0.25);
+      pushExt('outlet_std', `Presa stagna IP55 (${f.name})`, f.x + f.width * 0.22, f.y - f.depth * 0.25);
     }
   });
 

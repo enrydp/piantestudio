@@ -98,6 +98,7 @@ export type FurnitureCategory =
   | 'Camera'
   | 'Bagno'
   | 'Giardino'
+  | 'Balconi & Terrazze'
   | 'Impianti'
   | 'Scale'
   | 'Altro';
@@ -179,7 +180,14 @@ export type FurnitureGeometryType =
   | 'fireplace_classic'
   | 'fireplace_modern'
   | 'fireplace_corner'
-  | 'fireplace_bio';
+  | 'fireplace_bio'
+  | 'balcony_railing'
+  | 'balcony_glass'
+  | 'balcony_wall'
+  | 'terrace_slab'
+  | 'railing_metal'
+  | 'railing_glass'
+  | 'parapet_wall';
 
 /** Elemento del catalogo mobili JSON (dimensioni in cm) */
 export interface FurnitureCatalogItem {
@@ -199,6 +207,7 @@ export interface FurnitureCatalogItem {
 }
 
 export type StairsFirstFlight = 'left' | 'right';
+export type BalconySides = '3_sides' | '2_left' | '2_right' | '1_front' | '4_all' | 'none';
 
 /** Istanza di un mobile posizionata nella piantina */
 export interface Furniture {
@@ -231,6 +240,8 @@ export interface Furniture {
   stairsFirstFlight?: StairsFirstFlight;
   /** Specchia orizzontalmente mobili ad angolo/penisola (es. cucina ad L, divano angolare, armadio angolare) */
   mirrored?: boolean;
+  /** Configurazione dei lati con parapetto per balconi e terrazze */
+  balconySides?: BalconySides;
   /** URL / Data URL opzionale di un modello .glb personalizzato */
   customGlbUrl?: string;
   /** Nome file del modello .glb personalizzato */

@@ -254,7 +254,14 @@ function classifyRoomFromFurniture(items: Furniture[]): {
   const hasStudy = types.has('desk') || types.has('bookshelf');
   const hasStairs =
     types.has('stairs_straight') || types.has('stairs_l') || types.has('stairs_u');
-  const hasGarden = items.some((f) => f.category === 'Giardino' || f.geometryType.startsWith('garden_'));
+  const hasGarden = items.some(
+    (f) =>
+      f.category === 'Giardino' ||
+      f.category === 'Balconi & Terrazze' ||
+      f.geometryType.startsWith('garden_') ||
+      f.geometryType.startsWith('balcony_') ||
+      f.geometryType === 'terrace_slab'
+  );
 
   if (hasGarden && !hasBath && !hasKitchen && !hasDoubleBed && !hasSingleBed) {
     return { kind: 'giardino', baseName: 'Giardino' };

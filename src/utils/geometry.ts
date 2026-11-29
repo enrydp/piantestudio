@@ -231,7 +231,11 @@ export function detectFurnitureCollisions(
     f.geometryType === 'garden_lawn' ||
     f.geometryType === 'garden_deck' ||
     f.geometryType === 'garden_pergola' ||
-    f.geometryType === 'garden_umbrella';
+    f.geometryType === 'garden_umbrella' ||
+    f.geometryType === 'balcony_railing' ||
+    f.geometryType === 'balcony_glass' ||
+    f.geometryType === 'balcony_wall' ||
+    f.geometryType === 'terrace_slab';
 
   // Controllo sovrapposizione mobile-mobile (esclude tappeti a terra e unità sospese in alto a parete)
   for (let i = 0; i < furniture.length; i++) {

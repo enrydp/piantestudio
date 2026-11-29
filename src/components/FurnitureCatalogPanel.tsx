@@ -19,6 +19,7 @@ const CATEGORIES: ('Tutte' | FurnitureCategory)[] = [
   'Camera',
   'Bagno',
   'Giardino',
+  'Balconi & Terrazze',
   'Impianti',
   'Scale',
   'Altro',

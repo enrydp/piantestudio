@@ -2864,6 +2864,242 @@ const ProceduralFurniture: React.FC<{
       );
     }
 
+    case 'balcony_railing':
+    case 'balcony_glass':
+    case 'balcony_wall':
+    case 'terrace_slab': {
+      const slabT = geometryType === 'terrace_slab' ? 0.24 : 0.22;
+      const railH = Math.max(0.85, Math.min(1.4, h));
+      const sides = item.balconySides ?? '3_sides';
+      const hasFront = sides !== 'none';
+      const hasLeft = sides === '3_sides' || sides === '2_left' || sides === '4_all';
+      const hasRight = sides === '3_sides' || sides === '2_right' || sides === '4_all';
+      const hasBack = sides === '4_all';
+
+      const isGlass = geometryType === 'balcony_glass' || geometryType === 'terrace_slab';
+      const isMasonry = geometryType === 'balcony_wall';
+      const darkMetal = <meshStandardMaterial color="#27313d" roughness={0.35} metalness={0.8} />;
+      const plasterMat = <meshStandardMaterial color="#f3f0e8" roughness={0.86} />;
+      const copingMat = <meshStandardMaterial color="#dbd4c8" roughness={0.55} />;
+
+      /** Disegna un lato del parapetto (lungo asse X locale, centrato a 0) */
+      const renderBalustradeSegment = (
+        key: string,
+        len: number,
+        pos: [number, number, number],
+        rotY: number
+      ) => {
+        if (isMasonry) {
+          const wallT = 0.13;
+          return (
+            <group key={key} position={pos} rotation={[0, rotY, 0]}>
+              <mesh position={[0, (railH - 0.04) / 2, 0]} castShadow receiveShadow>
+                <boxGeometry args={[len, railH - 0.04, wallT]} />
+                {plasterMat}
+              </mesh>
+              {/* Copertina superiore in pietra */}
+              <mesh position={[0, railH - 0.02, 0]} castShadow receiveShadow>
+                <boxGeometry args={[len + 0.03, 0.045, wallT + 0.05]} />
+                {copingMat}
+              </mesh>
+            </group>
+          );
+        }
+
+        if (isGlass) {
+          const postCount = Math.max(2, Math.round(len / 1.2) + 1);
+          return (
+            <group key={key} position={pos} rotation={[0, rotY, 0]}>
+              {/* Profilo base in alluminio */}
+              <mesh position={[0, 0.04, 0]} castShadow>
+                <boxGeometry args={[len, 0.08, 0.05]} />
+                {darkMetal}
+              </mesh>
+              {/* Lastra vetro temperato */}
+              <mesh position={[0, railH / 2, 0]}>
+                <boxGeometry args={[Math.max(0.1, len - 0.04), railH - 0.1, 0.018]} />
+                <meshPhysicalMaterial
+                  color="#d9eef9"
+                  transparent
+                  opacity={0.34}
+                  roughness={0.05}
+                  metalness={0.08}
+                  clearcoat={1}
+                  envMapIntensity={1.5}
+                />
+              </mesh>
+              {/* Corrimano superiore inox/antracite */}
+              <mesh position={[0, railH, 0]} castShadow>
+                <boxGeometry args={[len + 0.02, 0.036, 0.052]} />
+                {chromeMat}
+              </mesh>
+              {/* Montanti sottili */}
+              {Array.from({ length: postCount }).map((_, idx) => {
+                const px = -len / 2 + (idx / Math.max(1, postCount - 1)) * len;
+                return (
+                  <mesh key={`${key}_gp_${idx}`} position={[px, railH / 2, 0]} castShadow>
+                    <boxGeometry args={[0.032, railH, 0.038]} />
+                    {darkMetal}
+                  </mesh>
+                );
+              })}
+            </group>
+          );
+        }
+
+        // Ringhiera metallica a montanti verticali
+        const picketCount = Math.max(5, Math.min(34, Math.round(len / 0.12)));
+        const postCount = Math.max(2, Math.round(len / 1.25) + 1);
+        return (
+          <group key={key} position={pos} rotation={[0, rotY, 0]}>
+            {/* Corrimano superiore + traverso inferiore */}
+            <mesh position={[0, railH, 0]} castShadow>
+              <boxGeometry args={[len + 0.02, 0.04, 0.048]} />
+              {darkMetal}
+            </mesh>
+            <mesh position={[0, 0.09, 0]} castShadow>
+              <boxGeometry args={[len, 0.025, 0.03]} />
+              {darkMetal}
+            </mesh>
+            {/* Pilastrini principali */}
+            {Array.from({ length: postCount }).map((_, idx) => {
+              const px = -len / 2 + (idx / Math.max(1, postCount - 1)) * len;
+              return (
+                <mesh key={`${key}_mp_${idx}`} position={[px, railH / 2, 0]} castShadow>
+                  <boxGeometry args={[0.038, railH, 0.038]} />
+                  {darkMetal}
+                </mesh>
+              );
+            })}
+            {/* Bacchette verticali */}
+            {Array.from({ length: picketCount }).map((_, idx) => {
+              const bx = -len / 2 + ((idx + 0.5) / picketCount) * len;
+              return (
+                <mesh key={`${key}_mb_${idx}`} position={[bx, (railH + 0.09) / 2, 0]} castShadow>
+                  <cylinderGeometry args={[0.008, 0.008, railH - 0.1, 6]} />
+                  {darkMetal}
+                </mesh>
+              );
+            })}
+          </group>
+        );
+      };
+
+      const edgeInset = isMasonry ? 0.065 : 0.04;
+      return (
+        <group>
+          {/* Pavimentazione esterna superiore (a filo y = 0 così sedie e vasi appoggiano perfettamente) */}
+          <mesh position={[0, -0.02, 0]} castShadow receiveShadow>
+            <boxGeometry args={[w, 0.04, d]} />
+            {mainMat}
+          </mesh>
+          {/* Soletta strutturale a sbalzo + sottobalcone intonacato */}
+          <mesh position={[0, -0.04 - (slabT - 0.04) / 2, 0]} castShadow receiveShadow>
+            <boxGeometry args={[w + 0.02, slabT - 0.04, d + 0.02]} />
+            {plasterMat}
+          </mesh>
+          {/* Bordino gocciolatoio / scossalina perimetrale */}
+          <mesh position={[0, -0.03, d / 2 + 0.015]} castShadow>
+            <boxGeometry args={[w + 0.05, 0.055, 0.025]} />
+            {copingMat}
+          </mesh>
+
+          {/* Parapetti sui lati configurati */}
+          {hasFront && renderBalustradeSegment('front', w, [0, 0, d / 2 - edgeInset], 0)}
+          {hasBack && renderBalustradeSegment('back', w, [0, 0, -d / 2 + edgeInset], 0)}
+          {hasLeft && renderBalustradeSegment('left', d, [-w / 2 + edgeInset, 0, 0], Math.PI / 2)}
+          {hasRight && renderBalustradeSegment('right', d, [w / 2 - edgeInset, 0, 0], Math.PI / 2)}
+        </group>
+      );
+    }
+
+    case 'railing_metal': {
+      const picketCount = Math.max(5, Math.min(34, Math.round(w / 0.12)));
+      const postCount = Math.max(2, Math.round(w / 1.15) + 1);
+      return (
+        <group>
+          <mesh position={[0, h, 0]} castShadow>
+            <boxGeometry args={[w, 0.04, Math.max(0.045, d * 0.5)]} />
+            {mainMat}
+          </mesh>
+          <mesh position={[0, 0.09, 0]} castShadow>
+            <boxGeometry args={[w, 0.025, 0.03]} />
+            {mainMat}
+          </mesh>
+          {Array.from({ length: postCount }).map((_, idx) => {
+            const px = -w / 2 + (idx / Math.max(1, postCount - 1)) * w;
+            return (
+              <mesh key={`rmp_${idx}`} position={[px, h / 2, 0]} castShadow>
+                <boxGeometry args={[0.04, h, 0.04]} />
+                {mainMat}
+              </mesh>
+            );
+          })}
+          {Array.from({ length: picketCount }).map((_, idx) => {
+            const bx = -w / 2 + ((idx + 0.5) / picketCount) * w;
+            return (
+              <mesh key={`rmb_${idx}`} position={[bx, (h + 0.09) / 2, 0]} castShadow>
+                <cylinderGeometry args={[0.008, 0.008, h - 0.1, 6]} />
+                {mainMat}
+              </mesh>
+            );
+          })}
+        </group>
+      );
+    }
+
+    case 'railing_glass': {
+      const postCount = Math.max(2, Math.round(w / 1.2) + 1);
+      return (
+        <group>
+          <mesh position={[0, 0.04, 0]} castShadow>
+            <boxGeometry args={[w, 0.08, Math.max(0.05, d * 0.5)]} />
+            {mainMat}
+          </mesh>
+          <mesh position={[0, h / 2, 0]}>
+            <boxGeometry args={[Math.max(0.1, w - 0.04), h - 0.1, 0.018]} />
+            <meshPhysicalMaterial
+              color="#d9eef9"
+              transparent
+              opacity={0.34}
+              roughness={0.05}
+              metalness={0.08}
+              clearcoat={1}
+              envMapIntensity={1.5}
+            />
+          </mesh>
+          <mesh position={[0, h, 0]} castShadow>
+            <boxGeometry args={[w + 0.02, 0.036, 0.052]} />
+            {chromeMat}
+          </mesh>
+          {Array.from({ length: postCount }).map((_, idx) => {
+            const px = -w / 2 + (idx / Math.max(1, postCount - 1)) * w;
+            return (
+              <mesh key={`rgp_${idx}`} position={[px, h / 2, 0]} castShadow>
+                <boxGeometry args={[0.032, h, 0.038]} />
+                {mainMat}
+              </mesh>
+            );
+          })}
+        </group>
+      );
+    }
+
+    case 'parapet_wall': {
+      return (
+        <group>
+          <mesh position={[0, (h - 0.045) / 2, 0]} castShadow receiveShadow>
+            <boxGeometry args={[w, h - 0.045, d]} />
+            {mainMat}
+          </mesh>
+          <mesh position={[0, h - 0.022, 0]} castShadow receiveShadow>
+            <boxGeometry args={[w + 0.04, 0.045, d + 0.05]} />
+            <meshStandardMaterial color="#d8d1c5" roughness={0.55} />
+          </mesh>
+        </group>
+      );
+    }
+
     default:
       return (
         <mesh position={[0, h / 2, 0]} castShadow receiveShadow>

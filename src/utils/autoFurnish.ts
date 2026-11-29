@@ -18,7 +18,8 @@ export type AutoRoomType =
   | 'camera_singola'
   | 'bagno'
   | 'studio'
-  | 'giardino';
+  | 'giardino'
+  | 'terrazza';
 
 export const AUTO_ROOM_OPTIONS: { id: AutoRoomType; label: string; desc: string }[] = [
   { id: 'soggiorno', label: 'Soggiorno', desc: 'Divano, tavolino, mobile TV, poltrona, pianta' },
@@ -29,8 +30,13 @@ export const AUTO_ROOM_OPTIONS: { id: AutoRoomType; label: string; desc: string 
   { id: 'studio', label: 'Studio', desc: 'Scrivania, sedia, libreria, poltrona, pianta' },
   {
     id: 'giardino',
-    label: 'Giardino / Terrazzo',
+    label: 'Giardino / Cortile',
     desc: 'Prato, pergola, tavolo esterno con 4 sedie, divano lounge, barbecue, alberi e siepi',
+  },
+  {
+    id: 'terrazza',
+    label: 'Balcone / Terrazza (piani sup.)',
+    desc: 'Terrazza con parapetto in vetro, salottino esterno, 2 sedie, fioriere e lampioncino',
   },
 ];
 
@@ -293,6 +299,30 @@ export function generateAutoFurnishLayout(
       push('garden-planter', box.minX + 0.75, box.maxY - 0.35 - pad, 0);
       push('garden-lamp', box.minX + 0.35, cy, 0);
       push('garden-lamp', box.maxX - 0.35, cy, 0);
+      break;
+    }
+
+    case 'terrazza': {
+      const terrace = makeItem('terrace-slab', cx, cy, 0, idGen);
+      if (terrace) {
+        terrace.width = Number(Math.max(2.6, Math.min(6.0, box.width - 0.2)).toFixed(2));
+        terrace.depth = Number(Math.max(1.4, Math.min(3.4, box.height - 0.2)).toFixed(2));
+        terrace.balconySides = '3_sides';
+        items.push(terrace);
+      }
+      if (box.width >= 3.8) {
+        push('garden-sofa', cx - 0.9, cy - 0.2, 0);
+        push('coffee-table', cx - 0.9, cy + 0.65, 0);
+        push('garden-chair', cx + 1.05, cy, 270);
+        push('garden-chair', cx + 1.05, cy + 0.7, 270);
+      } else {
+        push('coffee-table', cx, cy, 0);
+        push('garden-chair', cx - 0.7, cy, 90);
+        push('garden-chair', cx + 0.7, cy, 270);
+      }
+      push('garden-planter', cx - Math.min(1.8, box.width * 0.36), cy + Math.min(1.0, box.height * 0.32), 0);
+      push('garden-planter', cx + Math.min(1.8, box.width * 0.36), cy + Math.min(1.0, box.height * 0.32), 0);
+      push('garden-lamp', cx + Math.min(2.1, box.width * 0.4), cy - Math.min(0.8, box.height * 0.28), 0);
       break;
     }
   }

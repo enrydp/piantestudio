@@ -610,5 +610,68 @@
     "coloreDefault": "#6b4c3b",
     "materialeDefault": "metal",
     "tipoGeometria": "garden_firepit"
+  },
+  {
+    "id": "balcony-railing",
+    "nome": "Balcone a sbalzo (Ringhiera)",
+    "categoria": "Balconi & Terrazze",
+    "dimensioni": { "width": 300, "depth": 135, "height": 108 },
+    "coloreDefault": "#cfc9be",
+    "materialeDefault": "ceramic",
+    "tipoGeometria": "balcony_railing"
+  },
+  {
+    "id": "balcony-glass",
+    "nome": "Balcone moderno (Parapetto vetro)",
+    "categoria": "Balconi & Terrazze",
+    "dimensioni": { "width": 300, "depth": 135, "height": 108 },
+    "coloreDefault": "#dcd8cf",
+    "materialeDefault": "ceramic",
+    "tipoGeometria": "balcony_glass"
+  },
+  {
+    "id": "balcony-wall",
+    "nome": "Balcone / Loggia con muretto",
+    "categoria": "Balconi & Terrazze",
+    "dimensioni": { "width": 300, "depth": 140, "height": 108 },
+    "coloreDefault": "#e5e0d6",
+    "materialeDefault": "matte",
+    "tipoGeometria": "balcony_wall"
+  },
+  {
+    "id": "terrace-slab",
+    "nome": "Terrazza / Lastrico pavimentato",
+    "categoria": "Balconi & Terrazze",
+    "dimensioni": { "width": 480, "depth": 280, "height": 108 },
+    "coloreDefault": "#d8cfc2",
+    "materialeDefault": "ceramic",
+    "tipoGeometria": "terrace_slab"
+  },
+  {
+    "id": "railing-metal",
+    "nome": "Ringhiera metallica lineare",
+    "categoria": "Balconi & Terrazze",
+    "dimensioni": { "width": 200, "depth": 10, "height": 105 },
+    "coloreDefault": "#334155",
+    "materialeDefault": "metal",
+    "tipoGeometria": "railing_metal"
+  },
+  {
+    "id": "railing-glass",
+    "nome": "Parapetto in vetro lineare",
+    "categoria": "Balconi & Terrazze",
+    "dimensioni": { "width": 200, "depth": 10, "height": 105 },
+    "coloreDefault": "#94a3b8",
+    "materialeDefault": "metal",
+    "tipoGeometria": "railing_glass"
+  },
+  {
+    "id": "parapet-wall",
+    "nome": "Muretto parapetto terrazzo",
+    "categoria": "Balconi & Terrazze",
+    "dimensioni": { "width": 200, "depth": 16, "height": 105 },
+    "coloreDefault": "#ebe6dc",
+    "materialeDefault": "matte",
+    "tipoGeometria": "parapet_wall"
   }
 ]
