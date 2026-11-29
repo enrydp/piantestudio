@@ -24,6 +24,12 @@ export interface FloorplanImage {
   heightPx: number;
   /** Opacità di visualizzazione sul canvas (0..1) */
   opacity: number;
+  /** Spostamento orizzontale in metri dell'angolo in alto a sinistra della piantina */
+  offsetX?: number;
+  /** Spostamento verticale in metri dell'angolo in alto a sinistra della piantina */
+  offsetY?: number;
+  /** Rotazione della piantina in gradi (oraria in 2D) */
+  rotation?: number;
 }
 
 /** Dati di calibrazione della scala */
@@ -314,6 +320,8 @@ export type EditorTool =
   | 'select'
   | 'pan'
   | 'calibrate'
+  | 'align_floorplan'
+  | 'move_floorplan'
   | 'wall'
   | 'demolish'
   | 'place_opening';

@@ -8,6 +8,7 @@ import {
   Camera,
   Copy,
   Crop,
+  Crosshair,
   DoorClosed,
   DoorOpen,
   Droplets,
@@ -20,6 +21,7 @@ import {
   ImageOff,
   Magnet,
   MousePointer2,
+  Move,
   Paintbrush,
   PenTool,
   RotateCcw,
@@ -202,6 +204,20 @@ export const LeftToolbar: React.FC<LeftToolbarProps> = ({
                 title="Ritaglia o raddrizza la piantina (allineamento 2 click, rotazione fine e rimozione bordi)"
                 label="Ritaglia"
                 icon={<Crop className="w-4 h-4" />}
+              />
+              <ToolButton
+                active={activeTool === 'align_floorplan'}
+                onClick={() => setActiveTool('align_floorplan')}
+                title="Allinea la piantina al piano di riferimento con 2 punti (corregge posizione, scala e rotazione)"
+                label="Allinea 2pt"
+                icon={<Crosshair className="w-4 h-4" />}
+              />
+              <ToolButton
+                active={activeTool === 'move_floorplan'}
+                onClick={() => setActiveTool('move_floorplan')}
+                title="Trascina direttamente la piantina di sfondo col mouse sopra il Ghost"
+                label="Muovi img"
+                icon={<Move className="w-4 h-4" />}
               />
               <ToolButton
                 danger

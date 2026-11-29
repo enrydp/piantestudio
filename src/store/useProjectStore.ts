@@ -29,11 +29,16 @@ import type {
 } from '../types/project';
 import rawCatalog from '../data/furnitureCatalog.json';
 import { OPENING_PRESETS } from '../types/project';
-import { autoAlignWalls } from '../utils/geometry';
+import {
+  autoAlignWalls,
+  getWallsBounds,
+  worldMetersToFloorplanPx,
+} from '../utils/geometry';
 import {
   cloneFloorLevel,
   defaultLevelName,
   ensureProjectLevels,
+  getReferenceGhostLevel,
   getOrderedLevelsWithElevation,
 } from '../utils/levels';
 import { DEFAULT_FLOOR_COLORS } from '../utils/proceduralTextures';
@@ -292,6 +297,20 @@ interface ProjectStore {
   ) => void;
   applyCadImport: (floorplan: FloorplanImage, pixelsPerMeter: number, walls: Wall[]) => void;
   setFloorplanOpacity: (opacity: number) => void;
+  updateFloorplanTransform: (
+    patch: { offsetX?: number; offsetY?: number; rotation?: number },
+    recordHistory?: boolean
+  ) => void;
+  nudgeFloorplanScale: (scaleMultiplier: number) => void;
+  alignFloorplanByTwoPoints: (
+    src1Meters: Point2D,
+    dst1Meters: Point2D,
+    src2Meters: Point2D,
+    dst2Meters: Point2D
+  ) => void;
+  resetFloorplanTransform: () => void;
+  shiftActiveLevel: (dxMeters: number, dyMeters: number) => void;
+  autoAlignActiveLevelToGhost: () => void;
   setCalibrationPoint: (which: 'A' | 'B', ptImagePx: Point2D) => void;
   clearCalibrationPoints: () => void;
   applyCalibration: (realLengthCm: number) => void;
@@ -814,6 +833,229 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
             ? { ...p, floorplan: { ...p.floorplan, opacity } }
             : p,
         false
+      );
+    },
+
+    updateFloorplanTransform: (patch, recordHistory = true) => {
+      commit((p) => {
+        if (!p.floorplan) return p;
+        const fp = p.floorplan;
+        const ppm = p.calibration.pixelsPerMeter || 100;
+        const oldOffX = fp.offsetX ?? 0;
+        const oldOffY = fp.offsetY ?? 0;
+        const oldRot = fp.rotation ?? 0;
+
+        let nextOffX = patch.offsetX ?? oldOffX;
+        let nextOffY = patch.offsetY ?? oldOffY;
+        const nextRot =
+          patch.rotation !== undefined
+            ? ((((patch.rotation + 180) % 360) + 360) % 360) - 180
+            : oldRot;
+
+        // Se cambia solo la rotazione, ruota attorno al centro della piantina per non farla uscire dallo schermo
+        if (
+          patch.rotation !== undefined &&
+          patch.offsetX === undefined &&
+          patch.offsetY === undefined
+        ) {
+          const hw = fp.widthPx / ppm / 2;
+          const hh = fp.heightPx / ppm / 2;
+          const rOld = (oldRot * Math.PI) / 180;
+          const rNew = (nextRot * Math.PI) / 180;
+          const cx = oldOffX + hw * Math.cos(rOld) - hh * Math.sin(rOld);
+          const cy = oldOffY + hw * Math.sin(rOld) + hh * Math.cos(rOld);
+          nextOffX = cx - (hw * Math.cos(rNew) - hh * Math.sin(rNew));
+          nextOffY = cy - (hw * Math.sin(rNew) + hh * Math.cos(rNew));
+        }
+
+        return {
+          ...p,
+          floorplan: {
+            ...fp,
+            offsetX: Number(nextOffX.toFixed(4)),
+            offsetY: Number(nextOffY.toFixed(4)),
+            rotation: Number(nextRot.toFixed(2)),
+          },
+        };
+      }, recordHistory);
+    },
+
+    nudgeFloorplanScale: (scaleMultiplier) => {
+      if (scaleMultiplier <= 0.1 || scaleMultiplier >= 10) return;
+      commit((p) => {
+        if (!p.floorplan) return p;
+        const fp = p.floorplan;
+        const oldPpm = p.calibration.pixelsPerMeter || 100;
+        const newPpm = Math.max(5, Math.min(20000, oldPpm / scaleMultiplier));
+        const oldOffX = fp.offsetX ?? 0;
+        const oldOffY = fp.offsetY ?? 0;
+        const rotRad = ((fp.rotation ?? 0) * Math.PI) / 180;
+        const cos = Math.cos(rotRad);
+        const sin = Math.sin(rotRad);
+
+        // Mantiene fisso il centro della piantina durante il ridimensionamento fine
+        const oldHw = fp.widthPx / oldPpm / 2;
+        const oldHh = fp.heightPx / oldPpm / 2;
+        const newHw = fp.widthPx / newPpm / 2;
+        const newHh = fp.heightPx / newPpm / 2;
+        const cx = oldOffX + oldHw * cos - oldHh * sin;
+        const cy = oldOffY + oldHw * sin + oldHh * cos;
+        const nextOffX = cx - (newHw * cos - newHh * sin);
+        const nextOffY = cy - (newHw * sin + newHh * cos);
+
+        return {
+          ...p,
+          floorplan: {
+            ...fp,
+            offsetX: Number(nextOffX.toFixed(4)),
+            offsetY: Number(nextOffY.toFixed(4)),
+          },
+          calibration: {
+            ...p.calibration,
+            pixelsPerMeter: Number(newPpm.toFixed(4)),
+            isCalibrated: true,
+          },
+        };
+      });
+    },
+
+    alignFloorplanByTwoPoints: (src1Meters, dst1Meters, src2Meters, dst2Meters) => {
+      const current = get().project;
+      if (!current.floorplan) return;
+      const fp = current.floorplan;
+      const oldPpm = current.calibration.pixelsPerMeter || 100;
+
+      const px1 = worldMetersToFloorplanPx(src1Meters, fp, oldPpm);
+      const px2 = worldMetersToFloorplanPx(src2Meters, fp, oldPpm);
+
+      const distPx = Math.hypot(px2.x - px1.x, px2.y - px1.y);
+      const distDst = Math.hypot(dst2Meters.x - dst1Meters.x, dst2Meters.y - dst1Meters.y);
+
+      if (distPx < 4 || distDst < 0.08) {
+        get().showToast(
+          'I due punti sono troppo vicini: scegli due spigoli ben distanti tra loro.',
+          'warning'
+        );
+        return;
+      }
+
+      const newPpm = Math.max(5, Math.min(20000, distPx / distDst));
+      const anglePx = Math.atan2(px2.y - px1.y, px2.x - px1.x);
+      const angleDst = Math.atan2(dst2Meters.y - dst1Meters.y, dst2Meters.x - dst1Meters.x);
+      let newRotDeg = ((angleDst - anglePx) * 180) / Math.PI;
+      newRotDeg = ((((newRotDeg + 180) % 360) + 360) % 360) - 180;
+
+      const rad = (newRotDeg * Math.PI) / 180;
+      const cos = Math.cos(rad);
+      const sin = Math.sin(rad);
+      const u1 = px1.x / newPpm;
+      const v1 = px1.y / newPpm;
+      const newOffX = dst1Meters.x - (u1 * cos - v1 * sin);
+      const newOffY = dst1Meters.y - (u1 * sin + v1 * cos);
+
+      commit((p) => {
+        if (!p.floorplan) return p;
+        return {
+          ...p,
+          floorplan: {
+            ...p.floorplan,
+            offsetX: Number(newOffX.toFixed(4)),
+            offsetY: Number(newOffY.toFixed(4)),
+            rotation: Number(newRotDeg.toFixed(2)),
+          },
+          calibration: {
+            ...p.calibration,
+            pointA: null,
+            pointB: null,
+            pixelsPerMeter: Number(newPpm.toFixed(4)),
+            isCalibrated: true,
+          },
+        };
+      });
+
+      set({ activeTool: 'wall' });
+      get().showToast(
+        `Piantina allineata al piano di riferimento (rotazione ${newRotDeg.toFixed(1)}°, scala calibrata)!`,
+        'success'
+      );
+    },
+
+    resetFloorplanTransform: () => {
+      commit((p) =>
+        p.floorplan
+          ? {
+              ...p,
+              floorplan: {
+                ...p.floorplan,
+                offsetX: 0,
+                offsetY: 0,
+                rotation: 0,
+              },
+            }
+          : p
+      );
+      get().showToast('Posizione e rotazione della piantina ripristinate', 'info');
+    },
+
+    shiftActiveLevel: (dxMeters, dyMeters) => {
+      if (Math.abs(dxMeters) < 1e-5 && Math.abs(dyMeters) < 1e-5) return;
+      commit((p) => ({
+        ...p,
+        floorplan: p.floorplan
+          ? {
+              ...p.floorplan,
+              offsetX: Number(((p.floorplan.offsetX ?? 0) + dxMeters).toFixed(4)),
+              offsetY: Number(((p.floorplan.offsetY ?? 0) + dyMeters).toFixed(4)),
+            }
+          : null,
+        walls: p.walls.map((w) => ({
+          ...w,
+          start: {
+            x: Number((w.start.x + dxMeters).toFixed(4)),
+            y: Number((w.start.y + dyMeters).toFixed(4)),
+          },
+          end: {
+            x: Number((w.end.x + dxMeters).toFixed(4)),
+            y: Number((w.end.y + dyMeters).toFixed(4)),
+          },
+        })),
+        furniture: p.furniture.map((f) => ({
+          ...f,
+          x: Number((f.x + dxMeters).toFixed(4)),
+          y: Number((f.y + dyMeters).toFixed(4)),
+        })),
+      }));
+    },
+
+    autoAlignActiveLevelToGhost: () => {
+      const current = ensureProjectLevels(get().project);
+      const refLevel = getReferenceGhostLevel(current);
+      if (!refLevel) {
+        get().showToast('Aggiungi almeno due piani per allineare al piano di riferimento.', 'warning');
+        return;
+      }
+      const refWalls = refLevel.walls.filter((w) => !w.demolished);
+      const curWalls = current.walls.filter((w) => !w.demolished);
+      if (refWalls.length === 0 || curWalls.length === 0) {
+        get().showToast(
+          'Servono muri tracciati sia sul piano di riferimento sia su questo piano.',
+          'warning'
+        );
+        return;
+      }
+      const refB = getWallsBounds(refWalls);
+      const curB = getWallsBounds(curWalls);
+      const refCx = (refB.minX + refB.maxX) / 2;
+      const refCy = (refB.minY + refB.maxY) / 2;
+      const curCx = (curB.minX + curB.maxX) / 2;
+      const curCy = (curB.minY + curB.maxY) / 2;
+      const dx = Number((refCx - curCx).toFixed(4));
+      const dy = Number((refCy - curCy).toFixed(4));
+
+      get().shiftActiveLevel(dx, dy);
+      get().showToast(
+        `Piano allineato a "${refLevel.name}" (ΔX ${Math.round(dx * 100)} cm, ΔY ${Math.round(dy * 100)} cm)`,
+        'success'
       );
     },
 

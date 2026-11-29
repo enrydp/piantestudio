@@ -5,7 +5,71 @@
  * - Aggancio aperture ai muri
  * - Rilevamento collisioni OBB (SAT) tra mobili e tra mobili e ingombro porte
  */
-import type { Furniture, Opening, Point2D, Wall } from '../types/project';
+import type { FloorplanImage, Furniture, Opening, Point2D, Wall } from '../types/project';
+
+/** Converte un punto in metri del canvas 2D nelle coordinate pixel originali della piantina (tenendo conto di offset e rotazione) */
+export function worldMetersToFloorplanPx(
+  ptMeters: Point2D,
+  floorplan: FloorplanImage | null,
+  pixelsPerMeter: number
+): Point2D {
+  const ppm = pixelsPerMeter > 0 ? pixelsPerMeter : 100;
+  const offX = floorplan?.offsetX ?? 0;
+  const offY = floorplan?.offsetY ?? 0;
+  const rad = ((floorplan?.rotation ?? 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const dx = ptMeters.x - offX;
+  const dy = ptMeters.y - offY;
+  const u = dx * cos + dy * sin;
+  const v = -dx * sin + dy * cos;
+  return { x: u * ppm, y: v * ppm };
+}
+
+/** Converte un punto in pixel originali della piantina nelle coordinate in metri del canvas 2D */
+export function floorplanPxToWorldMeters(
+  ptPx: Point2D,
+  floorplan: FloorplanImage | null,
+  pixelsPerMeter: number
+): Point2D {
+  const ppm = pixelsPerMeter > 0 ? pixelsPerMeter : 100;
+  const offX = floorplan?.offsetX ?? 0;
+  const offY = floorplan?.offsetY ?? 0;
+  const rad = ((floorplan?.rotation ?? 0) * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const u = ptPx.x / ppm;
+  const v = ptPx.y / ppm;
+  return {
+    x: offX + u * cos - v * sin,
+    y: offY + u * sin + v * cos,
+  };
+}
+
+/** Calcola il bounding box in metri della piantina tenendo conto di offset, scala e rotazione */
+export function getFloorplanWorldBounds(
+  floorplan: FloorplanImage,
+  pixelsPerMeter: number
+): { minX: number; minY: number; maxX: number; maxY: number } {
+  const corners = [
+    { x: 0, y: 0 },
+    { x: floorplan.widthPx, y: 0 },
+    { x: floorplan.widthPx, y: floorplan.heightPx },
+    { x: 0, y: floorplan.heightPx },
+  ].map((c) => floorplanPxToWorldMeters(c, floorplan, pixelsPerMeter));
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const p of corners) {
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+  return { minX, minY, maxX, maxY };
+}
 
 export function distance2D(a: Point2D, b: Point2D): number {
   return Math.hypot(b.x - a.x, b.y - a.y);

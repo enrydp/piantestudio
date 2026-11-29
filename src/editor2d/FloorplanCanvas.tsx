@@ -39,7 +39,6 @@ import { OPENING_PRESETS } from '../types/project';
 import {
   WORLD_PX_PER_METER,
   imagePxToMeters,
-  metersToImagePx,
   metersToWorld,
   pointMetersToWorld,
   worldToMeters,
@@ -49,9 +48,12 @@ import {
   distance2D,
   findClosestWallForOpening,
   findNearestVertex,
+  floorplanPxToWorldMeters,
+  getFloorplanWorldBounds,
   getWallsBounds,
   snapAngle90,
   snapFurniturePosition,
+  worldMetersToFloorplanPx,
 } from '../utils/geometry';
 import { loadFloorplanFile } from '../utils/pdf';
 import { getReferenceGhostLevel } from '../utils/levels';
@@ -114,6 +116,8 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
     clearSelection,
     setFloorplan,
     applyCadImport,
+    updateFloorplanTransform,
+    alignFloorplanByTwoPoints,
     setCalibrationPoint,
     clearCalibrationPoints,
     applyCalibration,
@@ -129,6 +133,7 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
     pushHistorySnapshot,
     showCropModal,
     showGhostLevel,
+    setShowGhostLevel,
     showToast,
   } = useProjectStore();
 
@@ -150,6 +155,34 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
   const [cadLoadingName, setCadLoadingName] = useState<string | null>(null);
   const [pendingCadDoc, setPendingCadDoc] = useState<ParsedCadDocument | null>(null);
   const panStartRef = useRef<{ x: number; y: number; viewX: number; viewY: number } | null>(null);
+
+  // Stato allineamento piantina a 2 punti (Step 0: [P1_img, P1_ref, P2_img, P2_ref]) e trascinamento diretto
+  const [alignPoints, setAlignPoints] = useState<Point2D[]>([]);
+  const [alignSnapVertex, setAlignSnapVertex] = useState<Point2D | null>(null);
+  const moveFloorplanRef = useRef<{
+    startMeters: Point2D;
+    origOffX: number;
+    origOffY: number;
+  } | null>(null);
+
+  // Attiva automaticamente il Ghost del piano di riferimento quando si avvia l'allineamento piantina
+  useEffect(() => {
+    if (activeTool === 'align_floorplan' || activeTool === 'move_floorplan') {
+      if (!showGhostLevel && getReferenceGhostLevel(project)) {
+        setShowGhostLevel(true);
+      }
+    }
+    if (activeTool !== 'align_floorplan') {
+      setAlignPoints([]);
+      setAlignSnapVertex(null);
+    }
+  }, [activeTool, showGhostLevel, project, setShowGhostLevel]);
+
+  // Azzera i punti di allineamento al cambio piano
+  useEffect(() => {
+    setAlignPoints([]);
+    setAlignSnapVertex(null);
+  }, [project.activeLevelId]);
 
   // Stato tracciatura polilinea muri (Step 0)
   const [draftPoints, setDraftPoints] = useState<Point2D[]>([]);
@@ -224,6 +257,9 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
         setPreviewPoint(null);
         setOpeningPreview(null);
         setAutoFurnishMode(null);
+        setAlignPoints([]);
+        setAlignSnapVertex(null);
+        moveFloorplanRef.current = null;
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -235,6 +271,7 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
       setShiftDown(false);
       setIsPanning(false);
       panStartRef.current = null;
+      moveFloorplanRef.current = null;
     };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
@@ -291,11 +328,15 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
       minY = b.minY - 0.8;
       maxX = b.maxX + 0.8;
       maxY = b.maxY + 0.8;
-    } else if (floorplanMeters) {
-      minX = -0.5;
-      minY = -0.5;
-      maxX = floorplanMeters.width + 0.5;
-      maxY = floorplanMeters.height + 0.5;
+    } else if (project.floorplan) {
+      const fb = getFloorplanWorldBounds(
+        project.floorplan,
+        project.calibration.pixelsPerMeter || 100
+      );
+      minX = fb.minX - 0.5;
+      minY = fb.minY - 0.5;
+      maxX = fb.maxX + 0.5;
+      maxY = fb.maxY + 0.5;
     }
 
     const contentW = metersToWorld(Math.max(2, maxX - minX));
@@ -384,10 +425,12 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
     const pointer = stage.getPointerPosition();
     if (!pointer) return;
 
-    // Tasto destro: termina polilinea muri
+    // Tasto destro: termina polilinea muri o annulla allineamento
     if (e.evt.button === 2) {
       setDraftPoints([]);
       setPreviewPoint(null);
+      setAlignPoints([]);
+      setAlignSnapVertex(null);
       return;
     }
 
@@ -405,13 +448,41 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
 
     const ptMeters = screenToMeters(pointer.x, pointer.y);
 
+    // STEP 0: Trascinamento diretto della piantina di sfondo (sopra il Ghost)
+    if (step === 0 && activeTool === 'move_floorplan' && project.floorplan) {
+      pushHistorySnapshot();
+      moveFloorplanRef.current = {
+        startMeters: ptMeters,
+        origOffX: project.floorplan.offsetX ?? 0,
+        origOffY: project.floorplan.offsetY ?? 0,
+      };
+      return;
+    }
+
+    // STEP 0: Allineamento piantina a 2 punti (P1 immagine -> P1' Ghost, P2 immagine -> P2' Ghost)
+    if (step === 0 && activeTool === 'align_floorplan' && project.floorplan) {
+      const isTargetStep = alignPoints.length === 1 || alignPoints.length === 3;
+      let chosen = ptMeters;
+      if (isTargetStep && ghostLevel && !shiftDown) {
+        const snap = findNearestVertex(ptMeters, ghostLevel.walls, 0.28);
+        if (snap) chosen = snap;
+      }
+      const next = [...alignPoints, chosen];
+      if (next.length >= 4) {
+        alignFloorplanByTwoPoints(next[0], next[1], next[2], next[3]);
+        setAlignPoints([]);
+        setAlignSnapVertex(null);
+      } else {
+        setAlignPoints(next);
+        setAlignSnapVertex(null);
+      }
+      return;
+    }
+
     // STEP 0: Calibrazione 2 punti
     if (step === 0 && activeTool === 'calibrate') {
       const ppm = project.calibration.pixelsPerMeter || 100;
-      const ptImagePx = {
-        x: metersToImagePx(ptMeters.x, ppm),
-        y: metersToImagePx(ptMeters.y, ppm),
-      };
+      const ptImagePx = worldMetersToFloorplanPx(ptMeters, project.floorplan, ppm);
       if (!project.calibration.pointA || (project.calibration.pointA && project.calibration.pointB)) {
         clearCalibrationPoints();
         setCalibrationPoint('A', ptImagePx);
@@ -494,6 +565,30 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
     const ptMeters = screenToMeters(pointer.x, pointer.y);
     setCursorMeters(ptMeters);
 
+    // Trascinamento diretto piantina (Step 0)
+    if (moveFloorplanRef.current) {
+      const dx = ptMeters.x - moveFloorplanRef.current.startMeters.x;
+      const dy = ptMeters.y - moveFloorplanRef.current.startMeters.y;
+      updateFloorplanTransform(
+        {
+          offsetX: moveFloorplanRef.current.origOffX + dx,
+          offsetY: moveFloorplanRef.current.origOffY + dy,
+        },
+        false
+      );
+      return;
+    }
+
+    // Snap magnetico sui vertici del Ghost durante i clic di destinazione (2 e 4) dell'allineamento piantina
+    if (step === 0 && activeTool === 'align_floorplan') {
+      const isTargetStep = alignPoints.length === 1 || alignPoints.length === 3;
+      if (isTargetStep && ghostLevel && !shiftDown) {
+        setAlignSnapVertex(findNearestVertex(ptMeters, ghostLevel.walls, 0.28));
+      } else {
+        setAlignSnapVertex(null);
+      }
+    }
+
     if (step === 0 && activeTool === 'wall') {
       const origin = draftPoints.length > 0 ? draftPoints[draftPoints.length - 1] : undefined;
       const { point, vertexHit } = computeSnappedWallPoint(ptMeters, origin);
@@ -524,6 +619,9 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
     if (isPanning) {
       setIsPanning(false);
       panStartRef.current = null;
+    }
+    if (moveFloorplanRef.current) {
+      moveFloorplanRef.current = null;
     }
 
     // Completa selezione multipla a rettangolo (Step 2)
@@ -720,25 +818,32 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
     return { vertical, horizontal, minWorldX, maxWorldX, minWorldY, maxWorldY };
   }, [view, size]);
 
-  // Punti calibrazione in coordinate mondo Konva
+  // Punti calibrazione in coordinate mondo Konva (tiene conto di offset e rotazione della piantina)
   const calibWorldA = project.calibration.pointA
-    ? pointMetersToWorld({
-        x: imagePxToMeters(project.calibration.pointA.x, project.calibration.pixelsPerMeter),
-        y: imagePxToMeters(project.calibration.pointA.y, project.calibration.pixelsPerMeter),
-      })
+    ? pointMetersToWorld(
+        floorplanPxToWorldMeters(
+          project.calibration.pointA,
+          project.floorplan,
+          project.calibration.pixelsPerMeter
+        )
+      )
     : null;
   const calibWorldB = project.calibration.pointB
-    ? pointMetersToWorld({
-        x: imagePxToMeters(project.calibration.pointB.x, project.calibration.pixelsPerMeter),
-        y: imagePxToMeters(project.calibration.pointB.y, project.calibration.pixelsPerMeter),
-      })
+    ? pointMetersToWorld(
+        floorplanPxToWorldMeters(
+          project.calibration.pointB,
+          project.floorplan,
+          project.calibration.pixelsPerMeter
+        )
+      )
     : null;
 
   const cursorClass =
-    isPanning || activeTool === 'pan' || spaceDown
+    isPanning || activeTool === 'pan' || spaceDown || activeTool === 'move_floorplan'
       ? 'cursor-grab active:cursor-grabbing'
       : activeTool === 'wall' ||
           activeTool === 'calibrate' ||
+          activeTool === 'align_floorplan' ||
           activeTool === 'place_opening' ||
           activeTool === 'demolish' ||
           (step === 2 && Boolean(autoFurnishMode))
@@ -832,8 +937,9 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
           {step !== 2 && floorplanImg && floorplanMeters && project.floorplan && (
             <KonvaImage
               image={floorplanImg}
-              x={0}
-              y={0}
+              x={metersToWorld(project.floorplan.offsetX ?? 0)}
+              y={metersToWorld(project.floorplan.offsetY ?? 0)}
+              rotation={project.floorplan.rotation ?? 0}
               width={metersToWorld(floorplanMeters.width)}
               height={metersToWorld(floorplanMeters.height)}
               opacity={project.floorplan.opacity}
@@ -1074,6 +1180,76 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
             </Group>
           )}
 
+          {/* Overlay Allineamento piantina a 2 punti (Step 0) */}
+          {step === 0 && activeTool === 'align_floorplan' && (
+            <Group listening={false}>
+              {/* Connettore 1 -> 1' */}
+              {alignPoints.length >= 2 && (
+                <Line
+                  points={[
+                    metersToWorld(alignPoints[0].x),
+                    metersToWorld(alignPoints[0].y),
+                    metersToWorld(alignPoints[1].x),
+                    metersToWorld(alignPoints[1].y),
+                  ]}
+                  stroke="#10b981"
+                  strokeWidth={2.2 / view.scale}
+                  dash={[7 / view.scale, 5 / view.scale]}
+                />
+              )}
+              {/* Connettore provvisorio dal punto appena cliccato al cursore */}
+              {(alignPoints.length === 1 || alignPoints.length === 3) && (
+                <Line
+                  points={[
+                    metersToWorld(alignPoints[alignPoints.length - 1].x),
+                    metersToWorld(alignPoints[alignPoints.length - 1].y),
+                    metersToWorld((alignSnapVertex ?? cursorMeters).x),
+                    metersToWorld((alignSnapVertex ?? cursorMeters).y),
+                  ]}
+                  stroke="#f97316"
+                  strokeWidth={1.8 / view.scale}
+                  dash={[6 / view.scale, 4 / view.scale]}
+                  opacity={0.85}
+                />
+              )}
+              {/* Indicatori dei punti selezionati (1, 1', 2, 2') */}
+              {alignPoints.map((pt, idx) => {
+                const isTarget = idx === 1 || idx === 3;
+                const label = idx === 0 ? '1' : idx === 1 ? "1'" : idx === 2 ? '2' : "2'";
+                const fill = isTarget ? '#10b981' : '#f97316';
+                return (
+                  <Group key={`al_${idx}`} x={metersToWorld(pt.x)} y={metersToWorld(pt.y)}>
+                    <Circle
+                      radius={7.5 / view.scale}
+                      fill={fill}
+                      stroke="#ffffff"
+                      strokeWidth={2 / view.scale}
+                    />
+                    <Text
+                      text={label}
+                      x={10 / view.scale}
+                      y={-12 / view.scale}
+                      fontSize={13 / view.scale}
+                      fontStyle="bold"
+                      fill={fill}
+                    />
+                  </Group>
+                );
+              })}
+              {/* Anello di snap magnetico sui vertici del Ghost */}
+              {alignSnapVertex && (
+                <Circle
+                  x={metersToWorld(alignSnapVertex.x)}
+                  y={metersToWorld(alignSnapVertex.y)}
+                  radius={11 / view.scale}
+                  stroke="#10b981"
+                  strokeWidth={2.5 / view.scale}
+                  fill="rgba(16,185,129,0.22)"
+                />
+              )}
+            </Group>
+          )}
+
           {/* Rettangolo selezione multipla (Step 2) */}
           {marquee && (
             <Rect
@@ -1090,6 +1266,79 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
           )}
         </Layer>
       </Stage>
+
+      {/* Banner istruzioni Allineamento Piantina a 2 punti (Step 0) */}
+      {step === 0 && activeTool === 'align_floorplan' && (
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex flex-wrap items-center gap-2 px-3.5 py-2 rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur border border-indigo-300 dark:border-indigo-700 shadow-lg text-xs">
+          <span className="font-semibold text-indigo-700 dark:text-indigo-300">
+            Allinea piantina ({alignPoints.length + 1}/4):
+          </span>
+          <span className="font-medium text-slate-700 dark:text-slate-200">
+            {alignPoints.length === 0 && (
+              <>
+                clicca il <strong className="text-orange-600">1° spigolo</strong> sulla{' '}
+                <strong>piantina attuale</strong>
+              </>
+            )}
+            {alignPoints.length === 1 && (
+              <>
+                clicca lo stesso spigolo (<strong className="text-emerald-600">1&apos;</strong>) sul{' '}
+                <strong>Ghost del piano di riferimento</strong>
+              </>
+            )}
+            {alignPoints.length === 2 && (
+              <>
+                clicca un <strong className="text-orange-600">2° spigolo opposto</strong> sulla{' '}
+                <strong>piantina attuale</strong>
+              </>
+            )}
+            {alignPoints.length === 3 && (
+              <>
+                clicca il 2° spigolo corrispondente (<strong className="text-emerald-600">2&apos;</strong>) sul{' '}
+                <strong>Ghost del piano di riferimento</strong>
+              </>
+            )}
+          </span>
+          {alignPoints.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setAlignPoints([]);
+                setAlignSnapVertex(null);
+              }}
+              className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[11px] font-medium cursor-pointer"
+            >
+              Ricomincia
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setAlignPoints([]);
+              setActiveTool('select');
+            }}
+            className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-[11px] font-medium cursor-pointer"
+          >
+            Esci
+          </button>
+        </div>
+      )}
+
+      {/* Banner istruzioni Sposta Piantina (Step 0) */}
+      {step === 0 && activeTool === 'move_floorplan' && (
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-indigo-600 text-white shadow-md text-xs font-medium">
+          <span>
+            Sposta Piantina: trascina l’immagine col mouse per sovrapporla al Ghost
+          </span>
+          <button
+            type="button"
+            onClick={() => setActiveTool('wall')}
+            className="px-2 py-0.5 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[11px] font-semibold cursor-pointer"
+          >
+            Fine
+          </button>
+        </div>
+      )}
 
       {/* Banner istruzioni contestuali in alto al centro */}
       {step === 0 && activeTool === 'calibrate' && (

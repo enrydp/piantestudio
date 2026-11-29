@@ -8,17 +8,21 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
   ArrowLeft,
   ArrowRight,
+  ArrowUp,
   Box,
   Camera,
   Copy,
   Crop,
+  Crosshair,
   Download,
   FileJson,
   Hammer,
   Image as ImageIcon,
   Layers,
+  Move,
   RotateCcw,
   RotateCw,
   Ruler,
@@ -183,7 +187,13 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
     setFloorplan,
     setShowCropModal,
     setFloorplanOpacity,
+    updateFloorplanTransform,
+    nudgeFloorplanScale,
+    resetFloorplanTransform,
+    shiftActiveLevel,
+    autoAlignActiveLevelToGhost,
     clearCalibrationPoints,
+    activeTool,
     selectedWallId,
     selectWall,
     updateWall,
@@ -224,6 +234,7 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
 
   const glbInputRef = useRef<HTMLInputElement>(null);
   const [selectedAutoRoom, setSelectedAutoRoom] = useState<AutoRoomType>('soggiorno');
+  const [levelNudgeCm, setLevelNudgeCm] = useState<10 | 1>(10);
 
   const selectedWall = useMemo(
     () => project.walls.find((w) => w.id === selectedWallId) ?? null,
@@ -384,6 +395,146 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
                     Ritaglia / Raddrizza piantina
                   </button>
 
+                  {/* Allineamento piantina (scansioni diverse / multi-piano) */}
+                  <div className="p-2.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-800/80 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-indigo-800 dark:text-indigo-200">
+                        Allinea piantina al riferimento
+                      </span>
+                      {((project.floorplan.offsetX ?? 0) !== 0 ||
+                        (project.floorplan.offsetY ?? 0) !== 0 ||
+                        (project.floorplan.rotation ?? 0) !== 0) && (
+                        <button
+                          type="button"
+                          onClick={resetFloorplanTransform}
+                          title="Ripristina posizione (0, 0) e rotazione 0°"
+                          className="text-[10px] text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-0.5 cursor-pointer"
+                        >
+                          <RotateCcw className="w-2.5 h-2.5" />
+                          Reset
+                        </button>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveTool(activeTool === 'align_floorplan' ? 'select' : 'align_floorplan')
+                      }
+                      className={`w-full py-1.5 px-2 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 border transition-colors cursor-pointer ${
+                        activeTool === 'align_floorplan'
+                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                          : 'bg-white dark:bg-slate-900 border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100/70 dark:hover:bg-indigo-900/40'
+                      }`}
+                    >
+                      <Crosshair className="w-3.5 h-3.5" />
+                      {activeTool === 'align_floorplan'
+                        ? 'Allineamento 2 punti attivo...'
+                        : 'Allinea a 2 punti (Scala + Rot. + Pos.)'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setActiveTool(activeTool === 'move_floorplan' ? 'select' : 'move_floorplan')
+                      }
+                      className={`w-full py-1.5 px-2 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1.5 border transition-colors cursor-pointer ${
+                        activeTool === 'move_floorplan'
+                          ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <Move className="w-3.5 h-3.5" />
+                      {activeTool === 'move_floorplan'
+                        ? 'Trascina la piantina col mouse'
+                        : 'Sposta piantina col mouse'}
+                    </button>
+
+                    {/* Offset X / Y in cm */}
+                    <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                      <label className="space-y-0.5">
+                        <span className="text-[10px] text-slate-500">Sposta X (cm)</span>
+                        <input
+                          type="number"
+                          step={1}
+                          value={Math.round((project.floorplan.offsetX ?? 0) * 100)}
+                          onChange={(e) => {
+                            const v = Number(e.target.value);
+                            if (Number.isFinite(v)) {
+                              updateFloorplanTransform({ offsetX: v / 100 });
+                            }
+                          }}
+                          className="w-full px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-[11px]"
+                        />
+                      </label>
+                      <label className="space-y-0.5">
+                        <span className="text-[10px] text-slate-500">Sposta Y (cm)</span>
+                        <input
+                          type="number"
+                          step={1}
+                          value={Math.round((project.floorplan.offsetY ?? 0) * 100)}
+                          onChange={(e) => {
+                            const v = Number(e.target.value);
+                            if (Number.isFinite(v)) {
+                              updateFloorplanTransform({ offsetY: v / 100 });
+                            }
+                          }}
+                          className="w-full px-2 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 font-mono text-[11px]"
+                        />
+                      </label>
+                    </div>
+
+                    {/* Rotazione fine */}
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between text-[10px] text-slate-500">
+                        <span>Rotazione immagine</span>
+                        <span className="font-mono font-semibold text-indigo-700 dark:text-indigo-300">
+                          {(project.floorplan.rotation ?? 0).toFixed(1)}°
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-4 gap-1">
+                        {([-90, -0.5, 0.5, 90] as const).map((delta) => (
+                          <button
+                            key={delta}
+                            type="button"
+                            onClick={() =>
+                              updateFloorplanTransform({
+                                rotation: (project.floorplan?.rotation ?? 0) + delta,
+                              })
+                            }
+                            className="py-1 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 font-mono text-[10px] font-semibold cursor-pointer"
+                          >
+                            {delta > 0 ? `+${delta}°` : `${delta}°`}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Scala fine */}
+                    <div className="space-y-1">
+                      <span className="text-[10px] text-slate-500 block">Scala fine immagine</span>
+                      <div className="grid grid-cols-4 gap-1">
+                        {(
+                          [
+                            { f: 0.99, label: '-1%' },
+                            { f: 0.998, label: '-0.2%' },
+                            { f: 1.002, label: '+0.2%' },
+                            { f: 1.01, label: '+1%' },
+                          ] as const
+                        ).map((opt) => (
+                          <button
+                            key={opt.label}
+                            type="button"
+                            onClick={() => nudgeFloorplanScale(opt.f)}
+                            className="py-1 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 font-mono text-[10px] font-semibold cursor-pointer"
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
@@ -503,6 +654,77 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
                       <Wand2 className="w-3.5 h-3.5" />
                       Allinea e sistema muri (Auto)
                     </button>
+                  )}
+
+                  {/* Sposta / Allinea intero piano (muri + arredi + piantina) nei progetti multi-piano */}
+                  {(project.levels?.length ?? 1) > 1 && (
+                    <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1">
+                          <Layers className="w-3.5 h-3.5 text-indigo-500" />
+                          Sposta intero piano
+                        </span>
+                        <div className="flex items-center gap-0.5 bg-white dark:bg-slate-900 rounded-md p-0.5 border border-slate-200 dark:border-slate-700">
+                          {([10, 1] as const).map((stepVal) => (
+                            <button
+                              key={stepVal}
+                              type="button"
+                              onClick={() => setLevelNudgeCm(stepVal)}
+                              className={`px-1.5 py-0.5 rounded text-[9px] font-mono font-semibold cursor-pointer ${
+                                levelNudgeCm === stepVal
+                                  ? 'bg-indigo-600 text-white'
+                                  : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+                              }`}
+                            >
+                              {stepVal}cm
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={autoAlignActiveLevelToGhost}
+                        title="Centra automaticamente muri, arredi e piantina di questo piano sul perimetro del piano di riferimento"
+                        className="w-full py-1.5 px-2 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-950 text-[10px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <Crosshair className="w-3 h-3" />
+                        Centra piano sul Ghost
+                      </button>
+                      <div className="grid grid-cols-4 gap-1">
+                        <button
+                          type="button"
+                          onClick={() => shiftActiveLevel(-levelNudgeCm / 100, 0)}
+                          title={`Sposta intero piano a sinistra di ${levelNudgeCm} cm`}
+                          className="py-1 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer"
+                        >
+                          <ArrowLeft className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => shiftActiveLevel(0, -levelNudgeCm / 100)}
+                          title={`Sposta intero piano in alto di ${levelNudgeCm} cm`}
+                          className="py-1 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => shiftActiveLevel(0, levelNudgeCm / 100)}
+                          title={`Sposta intero piano in basso di ${levelNudgeCm} cm`}
+                          className="py-1 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => shiftActiveLevel(levelNudgeCm / 100, 0)}
+                          title={`Sposta intero piano a destra di ${levelNudgeCm} cm`}
+                          className="py-1 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer"
+                        >
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
                   )}
                 </div>
               )}
