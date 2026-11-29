@@ -988,6 +988,47 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
                   />
                 </label>
 
+                {/* Preset rapido per Arco: passaggio a terra vs loggia su muretto con copertina in pietra */}
+                {selectedOpening.type === 'arch' && (
+                  <div className="space-y-1">
+                    <span className="text-[11px] text-slate-500">Stile arco</span>
+                    <div className="grid grid-cols-2 gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateOpening(selectedOpening.id, {
+                            sillHeight: 0,
+                            height: 2.2,
+                          })
+                        }
+                        className={`py-1 px-1.5 rounded-lg text-[10px] font-semibold border cursor-pointer ${
+                          selectedOpening.sillHeight <= 0.1
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        A filo pavimento (0 cm)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateOpening(selectedOpening.id, {
+                            sillHeight: 1.0,
+                            height: 1.5,
+                          })
+                        }
+                        className={`py-1 px-1.5 rounded-lg text-[10px] font-semibold border cursor-pointer ${
+                          selectedOpening.sillHeight > 0.1
+                            ? 'bg-blue-600 text-white border-blue-600'
+                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                        }`}
+                      >
+                        Su muretto (100 cm)
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {OPENING_PRESETS[selectedOpening.type].hasSwing &&
                   selectedOpening.doorStyle !== 'sliding' && (
                     <label className="block space-y-1">
@@ -1198,9 +1239,14 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
                 {(selectedFurniture.geometryType === 'balcony_railing' ||
                   selectedFurniture.geometryType === 'balcony_glass' ||
                   selectedFurniture.geometryType === 'balcony_wall' ||
+                  selectedFurniture.geometryType === 'balcony_arches' ||
                   selectedFurniture.geometryType === 'terrace_slab') && (
                   <div className="space-y-1">
-                    <span className="text-[11px] text-slate-500">Lati con parapetto</span>
+                    <span className="text-[11px] text-slate-500">
+                      {selectedFurniture.geometryType === 'balcony_arches'
+                        ? 'Lati con archi e muretto'
+                        : 'Lati con parapetto'}
+                    </span>
                     <div className="grid grid-cols-2 gap-1">
                       {(
                         [
@@ -1233,6 +1279,73 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
                         );
                       })}
                     </div>
+                  </div>
+                )}
+
+                {/* Numero archi e copertura per terrazzi / pareti ad archi con muretto */}
+                {(selectedFurniture.geometryType === 'balcony_arches' ||
+                  selectedFurniture.geometryType === 'arch_parapet_wall') && (
+                  <div className="space-y-2">
+                    <div className="space-y-1">
+                      <span className="text-[11px] text-slate-500">
+                        Numero archi{selectedFurniture.geometryType === 'balcony_arches' ? ' (fronte)' : ''}
+                      </span>
+                      <div className="grid grid-cols-6 gap-1">
+                        {([undefined, 1, 2, 3, 4, 5] as const).map((cnt) => {
+                          const active = selectedFurniture.archCount === cnt;
+                          return (
+                            <button
+                              key={cnt ?? 'auto'}
+                              type="button"
+                              onClick={() =>
+                                updateFurniture(selectedFurniture.id, { archCount: cnt })
+                              }
+                              className={`py-1 rounded-lg text-[10px] font-semibold border transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-blue-600 text-white border-blue-600'
+                                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                              }`}
+                            >
+                              {cnt ?? 'Auto'}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {selectedFurniture.geometryType === 'balcony_arches' && (
+                      <div className="space-y-1">
+                        <span className="text-[11px] text-slate-500">Copertura loggiato</span>
+                        <div className="grid grid-cols-2 gap-1.5">
+                          {(
+                            [
+                              { value: true, label: 'Coperto (Loggia)' },
+                              { value: false, label: 'Scoperto' },
+                            ] as const
+                          ).map((opt) => {
+                            const active = (selectedFurniture.balconyHasRoof !== false) === opt.value;
+                            return (
+                              <button
+                                key={String(opt.value)}
+                                type="button"
+                                onClick={() =>
+                                  updateFurniture(selectedFurniture.id, {
+                                    balconyHasRoof: opt.value,
+                                  })
+                                }
+                                className={`py-1 px-1.5 rounded-lg text-[10px] font-semibold border transition-colors cursor-pointer ${
+                                  active
+                                    ? 'bg-blue-600 text-white border-blue-600'
+                                    : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 

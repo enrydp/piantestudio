@@ -1017,6 +1017,7 @@ export function estimateMepAndPaint(
       f.geometryType === 'balcony_railing' ||
       f.geometryType === 'balcony_glass' ||
       f.geometryType === 'balcony_wall' ||
+      f.geometryType === 'balcony_arches' ||
       f.geometryType === 'terrace_slab'
     ) {
       pushExt('light', `Applique esterna (${f.name})`, f.x, f.y - f.depth * 0.25);

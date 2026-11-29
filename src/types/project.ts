@@ -184,10 +184,12 @@ export type FurnitureGeometryType =
   | 'balcony_railing'
   | 'balcony_glass'
   | 'balcony_wall'
+  | 'balcony_arches'
   | 'terrace_slab'
   | 'railing_metal'
   | 'railing_glass'
-  | 'parapet_wall';
+  | 'parapet_wall'
+  | 'arch_parapet_wall';
 
 /** Elemento del catalogo mobili JSON (dimensioni in cm) */
 export interface FurnitureCatalogItem {
@@ -242,6 +244,10 @@ export interface Furniture {
   mirrored?: boolean;
   /** Configurazione dei lati con parapetto per balconi e terrazze */
   balconySides?: BalconySides;
+  /** Numero di archi sul lato frontale per loggiati/pareti ad archi (undefined = automatico in base alla larghezza) */
+  archCount?: number;
+  /** Se true, il loggiato/terrazzo ad archi ha una copertura/solaio superiore */
+  balconyHasRoof?: boolean;
   /** URL / Data URL opzionale di un modello .glb personalizzato */
   customGlbUrl?: string;
   /** Nome file del modello .glb personalizzato */

@@ -1137,9 +1137,11 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           item.tipoGeometria === 'balcony_railing' ||
           item.tipoGeometria === 'balcony_glass' ||
           item.tipoGeometria === 'balcony_wall' ||
+          item.tipoGeometria === 'balcony_arches' ||
           item.tipoGeometria === 'terrace_slab'
             ? '3_sides'
             : undefined,
+        balconyHasRoof: item.tipoGeometria === 'balcony_arches' ? true : undefined,
         customGlbUrl: item.glbUrl,
       };
 

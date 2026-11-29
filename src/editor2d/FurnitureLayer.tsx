@@ -1235,7 +1235,13 @@ const FurniturePlanDetail: React.FC<{
     );
   }
 
-  if (t === 'balcony_railing' || t === 'balcony_glass' || t === 'balcony_wall' || t === 'terrace_slab') {
+  if (
+    t === 'balcony_railing' ||
+    t === 'balcony_glass' ||
+    t === 'balcony_wall' ||
+    t === 'balcony_arches' ||
+    t === 'terrace_slab'
+  ) {
     const sides = item.balconySides ?? '3_sides';
     const hasFront = sides !== 'none';
     const hasLeft = sides === '3_sides' || sides === '2_left' || sides === '4_all';
@@ -1247,10 +1253,17 @@ const FurniturePlanDetail: React.FC<{
     const railColor =
       t === 'balcony_glass' || t === 'terrace_slab'
         ? '#0284c7'
-        : t === 'balcony_wall'
+        : t === 'balcony_wall' || t === 'balcony_arches'
           ? '#475569'
           : '#1e293b';
-    const railThick = t === 'balcony_wall' ? 7 : 4.5;
+    const railThick = t === 'balcony_arches' ? 9 : t === 'balcony_wall' ? 7 : 4.5;
+
+    const frontArches =
+      t === 'balcony_arches'
+        ? Math.max(1, item.archCount ?? Math.max(1, Math.round(item.width / 1.85)))
+        : 0;
+    const sideArches =
+      t === 'balcony_arches' ? Math.max(1, Math.round(item.depth / 1.85)) : 0;
 
     return (
       <>
@@ -1280,7 +1293,7 @@ const FurniturePlanDetail: React.FC<{
           );
         })}
 
-        {/* Parapetti sui lati attivi (front = +Y in Konva, back = -Y lato muro) */}
+        {/* Parapetti / muretti sui lati attivi (front = +Y in Konva, back = -Y lato muro) */}
         {hasFront && (
           <Rect
             x={-hw}
@@ -1288,7 +1301,7 @@ const FurniturePlanDetail: React.FC<{
             width={w}
             height={railThick}
             fill={railColor}
-            opacity={t === 'balcony_glass' || t === 'terrace_slab' ? 0.65 : 0.82}
+            opacity={t === 'balcony_glass' || t === 'terrace_slab' ? 0.65 : 0.78}
           />
         )}
         {hasLeft && (
@@ -1298,7 +1311,7 @@ const FurniturePlanDetail: React.FC<{
             width={railThick}
             height={d}
             fill={railColor}
-            opacity={t === 'balcony_glass' || t === 'terrace_slab' ? 0.65 : 0.82}
+            opacity={t === 'balcony_glass' || t === 'terrace_slab' ? 0.65 : 0.78}
           />
         )}
         {hasRight && (
@@ -1308,7 +1321,7 @@ const FurniturePlanDetail: React.FC<{
             width={railThick}
             height={d}
             fill={railColor}
-            opacity={t === 'balcony_glass' || t === 'terrace_slab' ? 0.65 : 0.82}
+            opacity={t === 'balcony_glass' || t === 'terrace_slab' ? 0.65 : 0.78}
           />
         )}
         {hasBack && (
@@ -1318,11 +1331,145 @@ const FurniturePlanDetail: React.FC<{
             width={w}
             height={railThick}
             fill={railColor}
-            opacity={t === 'balcony_glass' || t === 'terrace_slab' ? 0.65 : 0.82}
+            opacity={t === 'balcony_glass' || t === 'terrace_slab' ? 0.65 : 0.78}
           />
         )}
+
+        {/* Pilastri e proiezione archi in pianta per il loggiato ad archi */}
+        {t === 'balcony_arches' && (
+          <>
+            {hasFront && (
+              <>
+                <Line
+                  points={[-hw + railThick, hd - railThick / 2, hw - railThick, hd - railThick / 2]}
+                  stroke="#f8fafc"
+                  strokeWidth={1.3}
+                  dash={[5, 4]}
+                />
+                {Array.from({ length: frontArches + 1 }).map((_, i) => {
+                  const px = -hw + (i / frontArches) * (w - railThick);
+                  return (
+                    <Rect
+                      key={`baf_${i}`}
+                      x={px}
+                      y={hd - railThick - 1}
+                      width={railThick + 1}
+                      height={railThick + 2}
+                      fill="#1e293b"
+                    />
+                  );
+                })}
+              </>
+            )}
+            {hasBack && (
+              <>
+                <Line
+                  points={[-hw + railThick, -hd + railThick / 2, hw - railThick, -hd + railThick / 2]}
+                  stroke="#f8fafc"
+                  strokeWidth={1.3}
+                  dash={[5, 4]}
+                />
+                {Array.from({ length: frontArches + 1 }).map((_, i) => {
+                  const px = -hw + (i / frontArches) * (w - railThick);
+                  return (
+                    <Rect
+                      key={`bab_${i}`}
+                      x={px}
+                      y={-hd - 1}
+                      width={railThick + 1}
+                      height={railThick + 2}
+                      fill="#1e293b"
+                    />
+                  );
+                })}
+              </>
+            )}
+            {hasLeft && (
+              <>
+                <Line
+                  points={[-hw + railThick / 2, -hd + railThick, -hw + railThick / 2, hd - railThick]}
+                  stroke="#f8fafc"
+                  strokeWidth={1.3}
+                  dash={[5, 4]}
+                />
+                {Array.from({ length: sideArches + 1 }).map((_, i) => {
+                  const py = -hd + (i / sideArches) * (d - railThick);
+                  return (
+                    <Rect
+                      key={`bal_${i}`}
+                      x={-hw - 1}
+                      y={py}
+                      width={railThick + 2}
+                      height={railThick + 1}
+                      fill="#1e293b"
+                    />
+                  );
+                })}
+              </>
+            )}
+            {hasRight && (
+              <>
+                <Line
+                  points={[hw - railThick / 2, -hd + railThick, hw - railThick / 2, hd - railThick]}
+                  stroke="#f8fafc"
+                  strokeWidth={1.3}
+                  dash={[5, 4]}
+                />
+                {Array.from({ length: sideArches + 1 }).map((_, i) => {
+                  const py = -hd + (i / sideArches) * (d - railThick);
+                  return (
+                    <Rect
+                      key={`bar_${i}`}
+                      x={hw - railThick - 1}
+                      y={py}
+                      width={railThick + 2}
+                      height={railThick + 1}
+                      fill="#1e293b"
+                    />
+                  );
+                })}
+              </>
+            )}
+            {/* Diagonali leggere se il loggiato è coperto */}
+            {item.balconyHasRoof !== false && (
+              <>
+                <Line points={[-hw + 6, -hd + 6, hw - 6, hd - 6]} stroke={stroke} strokeWidth={0.7} dash={[6, 6]} opacity={0.26} />
+                <Line points={[hw - 6, -hd + 6, -hw + 6, hd - 6]} stroke={stroke} strokeWidth={0.7} dash={[6, 6]} opacity={0.26} />
+              </>
+            )}
+          </>
+        )}
+
         {/* Piletta scarico pioggia simbolica */}
         <Circle x={hw - 16} y={hd - 16} radius={3.2} stroke={stroke} strokeWidth={1} opacity={0.5} />
+      </>
+    );
+  }
+
+  if (t === 'arch_parapet_wall') {
+    const count = Math.max(1, item.archCount ?? Math.max(1, Math.round(item.width / 1.85)));
+    const pierPx = Math.max(8, Math.min(18, d * 0.95));
+    return (
+      <>
+        {/* Proiezione superiore degli archi (tratteggio architettonico) */}
+        <Line points={[-hw + 2, -hd * 0.45, hw - 2, -hd * 0.45]} stroke={stroke} strokeWidth={1.1} dash={[5, 4]} opacity={0.7} />
+        <Line points={[-hw + 2, hd * 0.45, hw - 2, hd * 0.45]} stroke={stroke} strokeWidth={1.1} dash={[5, 4]} opacity={0.7} />
+        {/* Pilastri strutturali pieni agli estremi e tra le arcate */}
+        {Array.from({ length: count + 1 }).map((_, i) => {
+          const px = -hw + (i / count) * (w - pierPx);
+          return (
+            <Rect
+              key={`apw_${i}`}
+              x={px}
+              y={-hd}
+              width={pierPx}
+              height={d}
+              fill="#334155"
+              stroke={stroke}
+              strokeWidth={1}
+            />
+          );
+        })}
       </>
     );
   }
@@ -1370,6 +1517,7 @@ export const FurnitureLayer: React.FC<FurnitureLayerProps> = ({
       gt === 'balcony_railing' ||
       gt === 'balcony_glass' ||
       gt === 'balcony_wall' ||
+      gt === 'balcony_arches' ||
       gt === 'terrace_slab'
     ) {
       return 0;
@@ -1406,6 +1554,7 @@ export const FurnitureLayer: React.FC<FurnitureLayerProps> = ({
           item.geometryType === 'balcony_railing' ||
           item.geometryType === 'balcony_glass' ||
           item.geometryType === 'balcony_wall' ||
+          item.geometryType === 'balcony_arches' ||
           item.geometryType === 'terrace_slab';
         const isCanopy = item.geometryType === 'garden_pergola';
 

@@ -673,5 +673,23 @@
     "coloreDefault": "#ebe6dc",
     "materialeDefault": "matte",
     "tipoGeometria": "parapet_wall"
+  },
+  {
+    "id": "balcony-arches",
+    "nome": "Terrazzo / Loggiato ad archi",
+    "categoria": "Balconi & Terrazze",
+    "dimensioni": { "width": 440, "depth": 220, "height": 270 },
+    "coloreDefault": "#ede7dc",
+    "materialeDefault": "matte",
+    "tipoGeometria": "balcony_arches"
+  },
+  {
+    "id": "arch-parapet-wall",
+    "nome": "Parete ad archi con muretto",
+    "categoria": "Balconi & Terrazze",
+    "dimensioni": { "width": 360, "depth": 28, "height": 270 },
+    "coloreDefault": "#ede7dc",
+    "materialeDefault": "matte",
+    "tipoGeometria": "arch_parapet_wall"
   }
 ]

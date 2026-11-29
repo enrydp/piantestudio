@@ -3100,6 +3100,130 @@ const ProceduralFurniture: React.FC<{
       );
     }
 
+    case 'arch_parapet_wall': {
+      const totalH = Math.max(1.8, h);
+      const wallT = Math.max(0.16, d);
+      return (
+        <ArchedParapetSegment3D
+          span={w}
+          totalH={totalH}
+          thickness={wallT}
+          parapetH={Math.min(1.0, totalH * 0.42)}
+          archCount={item.archCount}
+          wallColor={color}
+        />
+      );
+    }
+
+    case 'balcony_arches': {
+      const sides = item.balconySides ?? '3_sides';
+      const hasFront = sides !== 'none';
+      const hasLeft = sides === '3_sides' || sides === '2_left' || sides === '4_all';
+      const hasRight = sides === '3_sides' || sides === '2_right' || sides === '4_all';
+      const hasBack = sides === '4_all';
+
+      const slabT = 0.24;
+      const totalH = Math.max(2.1, h);
+      const wallT = Math.min(0.3, Math.max(0.22, Math.min(w, d) * 0.12));
+      const parapetH = Math.min(1.0, totalH * 0.4);
+      const hasRoof = item.balconyHasRoof !== false;
+
+      const plasterMat = <meshStandardMaterial color="#f1efe9" roughness={0.9} />;
+      const copingMat = <meshStandardMaterial color="#dbd3c5" roughness={0.56} metalness={0.04} />;
+
+      return (
+        <group>
+          {/* Pavimentazione esterna del terrazzo a filo y = 0 */}
+          <mesh position={[0, -0.02, 0]} castShadow receiveShadow>
+            <boxGeometry args={[w, 0.04, d]} />
+            <meshStandardMaterial color="#cfc4b2" roughness={0.68} metalness={0.03} />
+          </mesh>
+          {/* Soletta strutturale + intradosso intonacato */}
+          <mesh position={[0, -0.04 - (slabT - 0.04) / 2, 0]} castShadow receiveShadow>
+            <boxGeometry args={[w + 0.02, slabT - 0.04, d + 0.02]} />
+            {plasterMat}
+          </mesh>
+          {/* Scossalina / gocciolatoio perimetrale */}
+          <mesh position={[0, -0.03, d / 2 + 0.018]} castShadow>
+            <boxGeometry args={[w + 0.06, 0.055, 0.03]} />
+            {copingMat}
+          </mesh>
+
+          {/* Pareti ad archi con muretto sui lati configurati */}
+          {hasFront && (
+            <group position={[0, 0, d / 2 - wallT / 2]}>
+              <ArchedParapetSegment3D
+                span={w}
+                totalH={totalH}
+                thickness={wallT}
+                parapetH={parapetH}
+                archCount={item.archCount}
+                wallColor={color}
+              />
+            </group>
+          )}
+          {hasBack && (
+            <group position={[0, 0, -d / 2 + wallT / 2]}>
+              <ArchedParapetSegment3D
+                span={w}
+                totalH={totalH}
+                thickness={wallT}
+                parapetH={parapetH}
+                archCount={item.archCount}
+                wallColor={color}
+              />
+            </group>
+          )}
+          {hasLeft && (
+            <group position={[-w / 2 + wallT / 2, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
+              <ArchedParapetSegment3D
+                span={d}
+                totalH={totalH}
+                thickness={wallT}
+                parapetH={parapetH}
+                wallColor={color}
+              />
+            </group>
+          )}
+          {hasRight && (
+            <group position={[w / 2 - wallT / 2, 0, 0]} rotation={[0, Math.PI / 2, 0]}>
+              <ArchedParapetSegment3D
+                span={d}
+                totalH={totalH}
+                thickness={wallT}
+                parapetH={parapetH}
+                wallColor={color}
+              />
+            </group>
+          )}
+
+          {/* Copertura / solaio loggiato opzionale */}
+          {hasRoof && (
+            <group>
+              <mesh position={[0, totalH + 0.08, 0]} castShadow receiveShadow>
+                <boxGeometry args={[w + 0.1, 0.16, d + 0.1]} />
+                {plasterMat}
+              </mesh>
+              <mesh position={[0, totalH + 0.175, 0]} castShadow receiveShadow>
+                <boxGeometry args={[w + 0.16, 0.04, d + 0.16]} />
+                {copingMat}
+              </mesh>
+              {/* Punto luce centrale a plafone sotto la loggia */}
+              <mesh position={[0, totalH - 0.008, 0]}>
+                <cylinderGeometry args={[0.14, 0.14, 0.02, 20]} />
+                <meshStandardMaterial
+                  color="#fff8e7"
+                  emissive="#ffedd5"
+                  emissiveIntensity={0.45}
+                  roughness={0.3}
+                />
+              </mesh>
+            </group>
+          )}
+        </group>
+      );
+    }
+
     default:
       return (
         <mesh position={[0, h / 2, 0]} castShadow receiveShadow>
@@ -3108,6 +3232,122 @@ const ProceduralFurniture: React.FC<{
         </mesh>
       );
   }
+};
+
+/** Segmento lineare 3D di parete ad archi a tutto sesto con muretto parapetto, copertina in pietra e imposte */
+const ArchedParapetSegment3D: React.FC<{
+  span: number;
+  totalH: number;
+  thickness: number;
+  parapetH: number;
+  archCount?: number;
+  wallColor: string;
+}> = ({ span, totalH, thickness, parapetH, archCount, wallColor }) => {
+  const safeSpan = Math.max(0.8, span);
+  const safeH = Math.max(1.6, totalH);
+  const safeT = Math.max(0.14, thickness);
+
+  const layout = useMemo(() => {
+    const requested =
+      archCount && archCount >= 1
+        ? Math.min(8, Math.round(archCount))
+        : Math.max(1, Math.round(safeSpan / 1.85));
+
+    // Garantisce luce minima arco >= 0.42 m e pilastri proporzionati
+    let count = requested;
+    let pierW = Math.min(0.32, Math.max(0.18, (safeSpan / count) * 0.16));
+    while (count > 1 && (safeSpan - pierW * (count + 1)) / count < 0.42) {
+      count -= 1;
+      pierW = Math.min(0.32, Math.max(0.18, (safeSpan / count) * 0.16));
+    }
+
+    const openW = Math.max(0.32, (safeSpan - pierW * (count + 1)) / count);
+    const pH = Math.max(0.15, Math.min(parapetH, safeH * 0.48));
+    const topBand = Math.max(0.16, Math.min(0.3, safeH * 0.1));
+    const openH = Math.max(0.45, safeH - pH - topBand);
+    const rx = openW / 2;
+    const ry = Math.min(rx, Math.max(0.12, openH * 0.62));
+    const springY = pH + Math.max(0.08, openH - ry);
+
+    const shape = new THREE.Shape();
+    shape.moveTo(-safeSpan / 2, 0);
+    shape.lineTo(safeSpan / 2, 0);
+    shape.lineTo(safeSpan / 2, safeH);
+    shape.lineTo(-safeSpan / 2, safeH);
+    shape.closePath();
+
+    const bayCenters: number[] = [];
+    for (let i = 0; i < count; i++) {
+      const cx = -safeSpan / 2 + pierW + i * (openW + pierW) + openW / 2;
+      bayCenters.push(cx);
+
+      const hole = new THREE.Path();
+      hole.moveTo(cx - rx, pH);
+      hole.lineTo(cx + rx, pH);
+      hole.lineTo(cx + rx, springY);
+      hole.absellipse(cx, springY, rx, ry, 0, Math.PI, false, 0);
+      hole.closePath();
+      shape.holes.push(hole);
+    }
+
+    const pierCenters: number[] = [];
+    for (let i = 0; i <= count; i++) {
+      pierCenters.push(-safeSpan / 2 + pierW / 2 + i * (openW + pierW));
+    }
+
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth: safeT,
+      bevelEnabled: false,
+      curveSegments: 24,
+    });
+    geo.translate(0, 0, -safeT / 2);
+    geo.computeVertexNormals();
+
+    return { geo, bayCenters, pierCenters, openW, pierW, pH, springY };
+  }, [safeSpan, safeH, safeT, parapetH, archCount]);
+
+  useEffect(() => {
+    return () => {
+      layout.geo.dispose();
+    };
+  }, [layout.geo]);
+
+  return (
+    <group>
+      {/* Corpo murario estruso con muretto inferiore, pilastri e arcate */}
+      <mesh geometry={layout.geo} castShadow receiveShadow>
+        <meshStandardMaterial color={wallColor} roughness={0.86} metalness={0.02} />
+      </mesh>
+
+      {/* Copertina / davanzale in pietra sopra il muretto di ciascuna arcata */}
+      {layout.bayCenters.map((cx, idx) => (
+        <group key={`ap_cop_${idx}`} position={[cx, layout.pH, 0]}>
+          <mesh position={[0, 0.022, 0]} castShadow receiveShadow>
+            <boxGeometry args={[layout.openW + 0.04, 0.052, safeT + 0.065]} />
+            <meshStandardMaterial color="#ddd5c7" roughness={0.58} metalness={0.04} />
+          </mesh>
+          <mesh position={[0, -0.014, 0]} receiveShadow>
+            <boxGeometry args={[layout.openW + 0.01, 0.024, safeT + 0.03]} />
+            <meshStandardMaterial color="#cec5b5" roughness={0.68} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Cornici d'imposta su tutti i pilastri all'altezza di partenza dell'arco */}
+      {layout.pierCenters.map((px, idx) => (
+        <mesh key={`ap_imp_${idx}`} position={[px, layout.springY, 0]} castShadow receiveShadow>
+          <boxGeometry args={[layout.pierW + 0.05, 0.055, safeT + 0.05]} />
+          <meshStandardMaterial color="#ddd5c7" roughness={0.62} />
+        </mesh>
+      ))}
+
+      {/* Cornicione / fascia sommitale */}
+      <mesh position={[0, safeH - 0.028, 0]} castShadow receiveShadow>
+        <boxGeometry args={[safeSpan + 0.04, 0.06, safeT + 0.055]} />
+        <meshStandardMaterial color="#e2dbd0" roughness={0.65} />
+      </mesh>
+    </group>
+  );
 };
 
 /** Mesh dedicata al prato da giardino con texture PBR procedurale erba + sottobase a filo terreno */

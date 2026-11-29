@@ -157,7 +157,45 @@ const WallWithOpenings3D: React.FC<{
         const localX = (op.position - 0.5) * len;
 
         if (op.type === 'arch') {
-          return null;
+          // Se l'arco poggia su un muretto parapetto (sillHeight > 10 cm), aggiunge copertina in pietra e cornici d'imposta
+          if (clampedSill <= 0.1) {
+            return null;
+          }
+          const archRadius = Math.min(clampedW / 2, Math.max(0.05, clampedH - 0.05));
+          const springY = clampedSill + Math.max(0.05, clampedH - archRadius);
+          const copingH = 0.055;
+          const copingDepth = wall.thickness + 0.07;
+          const copingColor = op.color && op.color !== '#f1f5f9' ? op.color : '#ddd5c7';
+          return (
+            <group key={op.id} position={[localX, 0, 0]}>
+              {/* Copertina / davanzale in pietra sopra il muretto dell'arco */}
+              <mesh
+                position={[0, clampedSill + copingH / 2 - 0.005, 0]}
+                castShadow
+                receiveShadow
+              >
+                <boxGeometry args={[clampedW + 0.04, copingH, copingDepth]} />
+                <meshStandardMaterial color={copingColor} roughness={0.62} metalness={0.04} />
+              </mesh>
+              {/* Sottocornice / gocciolatoio */}
+              <mesh position={[0, clampedSill - 0.015, 0]} receiveShadow>
+                <boxGeometry args={[clampedW + 0.01, 0.025, wall.thickness + 0.03]} />
+                <meshStandardMaterial color="#cfc6b6" roughness={0.7} />
+              </mesh>
+              {/* Cornici d'imposta ai lati dell'arco */}
+              {[-1, 1].map((side) => (
+                <mesh
+                  key={`impost_${side}`}
+                  position={[side * (clampedW / 2 + 0.02), springY, 0]}
+                  castShadow
+                  receiveShadow
+                >
+                  <boxGeometry args={[0.07, 0.055, wall.thickness + 0.045]} />
+                  <meshStandardMaterial color={copingColor} roughness={0.65} />
+                </mesh>
+              ))}
+            </group>
+          );
         }
 
         const frameThick = 0.055;

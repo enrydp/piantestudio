@@ -235,6 +235,7 @@ export function detectFurnitureCollisions(
     f.geometryType === 'balcony_railing' ||
     f.geometryType === 'balcony_glass' ||
     f.geometryType === 'balcony_wall' ||
+    f.geometryType === 'balcony_arches' ||
     f.geometryType === 'terrace_slab';
 
   // Controllo sovrapposizione mobile-mobile (esclude tappeti a terra e unità sospese in alto a parete)
