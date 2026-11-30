@@ -77,14 +77,20 @@ export const AiPhotoRenderModal: React.FC<AiPhotoRenderModalProps> = ({
   const [copied, setCopied] = useState(false);
 
   const floorColorHex = project.renderSettings.floorColor;
-  const floorLabel =
-    project.renderSettings.floorTexture === 'parquet'
+  const hasPerRoomFinishes = Object.keys(project.roomFinishes ?? {}).length > 0;
+  const floorLabel = hasPerRoomFinishes
+    ? 'realistic per-room flooring (preserving the exact floor material, tile/plank size, laying pattern, and exact color shown in each room of the input image)'
+    : project.renderSettings.floorTexture === 'parquet'
       ? `realistic oak wood parquet planks matching the exact tone in the image${floorColorHex ? ` (approx. ${floorColorHex})` : ''}`
       : project.renderSettings.floorTexture === 'piastrelle'
         ? `realistic matte porcelain stoneware floor tiles with subtle grout lines matching the exact tone in the image${floorColorHex ? ` (approx. ${floorColorHex})` : ''}`
-        : project.renderSettings.floorTexture === 'prato'
-          ? `lush realistic natural garden lawn grass matching the exact tone in the image${floorColorHex ? ` (approx. ${floorColorHex})` : ''}`
-          : `realistic smooth architectural micro-cement concrete flooring matching the exact tone in the image${floorColorHex ? ` (approx. ${floorColorHex})` : ''}`;
+        : project.renderSettings.floorTexture === 'marmo'
+          ? `realistic polished veined natural marble floor slabs matching the exact tone in the image${floorColorHex ? ` (approx. ${floorColorHex})` : ''}`
+          : project.renderSettings.floorTexture === 'cotto'
+            ? `realistic warm artisanal terracotta cotto floor tiles matching the exact tone in the image${floorColorHex ? ` (approx. ${floorColorHex})` : ''}`
+            : project.renderSettings.floorTexture === 'prato'
+              ? `lush realistic natural garden lawn grass matching the exact tone in the image${floorColorHex ? ` (approx. ${floorColorHex})` : ''}`
+              : `realistic smooth architectural micro-cement concrete flooring matching the exact tone in the image${floorColorHex ? ` (approx. ${floorColorHex})` : ''}`;
 
   const cameraModeDesc = useMemo(() => {
     switch (project.renderSettings.cameraMode) {

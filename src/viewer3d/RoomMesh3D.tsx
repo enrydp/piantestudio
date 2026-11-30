@@ -7,11 +7,21 @@
  */
 import React, { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
-import type { FloorTextureType, Opening, Wall } from '../types/project';
+import type {
+  FloorTextureType,
+  Opening,
+  RenderSettings,
+  RoomFinish,
+  Wall,
+} from '../types/project';
 import { buildWallGeometryWithCSG } from '../utils/csg';
 import { getWallsBounds, wallAngleRad, wallLength } from '../utils/geometry';
-import { getFloorPbrTextures, getWallPlasterTextures } from '../utils/proceduralTextures';
-import type { FloorStrip } from '../utils/rooms';
+import {
+  getFloorPbrTexturesMetric,
+  getWallPlasterTextures,
+} from '../utils/proceduralTextures';
+import { getDefaultRoomFinish, resolveRoomFinish } from '../utils/floorFinishes';
+import type { DetectedRoom, FloorStrip } from '../utils/rooms';
 
 export interface StairCutout2D {
   x: number;
@@ -27,6 +37,10 @@ interface RoomMesh3DProps {
   floorTexture: FloorTextureType;
   floorColor?: string;
   wallColor: string;
+  renderSettings?: RenderSettings;
+  rooms?: DetectedRoom[];
+  roomFinishes?: Record<string, RoomFinish>;
+  activeRoomFinish?: RoomFinish;
   showRoof: boolean;
   showBaseboards?: boolean;
   showDemolishedWalls?: boolean;
@@ -42,6 +56,74 @@ interface RoomMesh3DProps {
 }
 
 const EMPTY_OPENINGS: Opening[] = [];
+
+/** Crea un BoxGeometry le cui facce superiore e inferiore hanno UV espresse in METRI REALI del mondo */
+function buildWorldUvBoxGeometry(
+  width: number,
+  height: number,
+  depth: number,
+  worldCenterX: number,
+  worldCenterZ: number
+): THREE.BoxGeometry {
+  const geo = new THREE.BoxGeometry(width, height, depth);
+  const pos = geo.attributes.position;
+  const norm = geo.attributes.normal;
+  const uv = geo.attributes.uv;
+  if (pos && norm && uv) {
+    for (let i = 0; i < pos.count; i++) {
+      if (Math.abs(norm.getY(i)) > 0.5) {
+        const wx = worldCenterX + pos.getX(i);
+        const wz = worldCenterZ + pos.getZ(i);
+        uv.setXY(i, wx, wz);
+      }
+    }
+    uv.needsUpdate = true;
+  }
+  return geo;
+}
+
+/** Sottrae i rettangoli AABB dei fori scala dagli strip di pavimento di una stanza (piani superiori) */
+function subtractCutoutsFromStrips(
+  strips: FloorStrip[],
+  cutouts?: StairCutout2D[]
+): FloorStrip[] {
+  if (!cutouts || cutouts.length === 0) return strips;
+  let current = strips;
+  for (const st of cutouts) {
+    const rad = (st.rotation * Math.PI) / 180;
+    const cos = Math.abs(Math.cos(rad));
+    const sin = Math.abs(Math.sin(rad));
+    const halfW = (st.width * cos + st.depth * sin) / 2 - 0.02;
+    const halfD = (st.width * sin + st.depth * cos) / 2 - 0.02;
+    if (halfW <= 0.1 || halfD <= 0.1) continue;
+    const hx0 = st.x - halfW;
+    const hx1 = st.x + halfW;
+    const hy0 = st.y - halfD;
+    const hy1 = st.y + halfD;
+
+    const next: FloorStrip[] = [];
+    for (const s of current) {
+      const sx0 = s.x;
+      const sx1 = s.x + s.width;
+      const sy0 = s.y;
+      const sy1 = s.y + s.height;
+      const ox0 = Math.max(sx0, hx0);
+      const ox1 = Math.min(sx1, hx1);
+      const oy0 = Math.max(sy0, hy0);
+      const oy1 = Math.min(sy1, hy1);
+      if (ox1 <= ox0 + 0.01 || oy1 <= oy0 + 0.01) {
+        next.push(s);
+        continue;
+      }
+      if (oy0 > sy0 + 0.02) next.push({ x: sx0, y: sy0, width: sx1 - sx0, height: oy0 - sy0 });
+      if (sy1 > oy1 + 0.02) next.push({ x: sx0, y: oy1, width: sx1 - sx0, height: sy1 - oy1 });
+      if (ox0 > sx0 + 0.02) next.push({ x: sx0, y: oy0, width: ox0 - sx0, height: oy1 - oy0 });
+      if (sx1 > ox1 + 0.02) next.push({ x: ox1, y: oy0, width: sx1 - ox1, height: oy1 - oy0 });
+    }
+    current = next;
+  }
+  return current;
+}
 
 /** Calcola i segmenti liberi lungo un muro (escludendo porte/portefinestre/archi a filo pavimento) per il battiscopa */
 function computeBaseboardSegments(len: number, openings: Opening[]): Array<[number, number]> {
@@ -70,25 +152,127 @@ function computeBaseboardSegments(len: number, openings: Opening[]): Array<[numb
   return segments;
 }
 
-/** Singolo muro con fori CSG, intonaco PBR, battiscopa e infissi realistici */
+/** Singolo muro con fori CSG, intonaco PBR, colori interni per stanza, battiscopa e infissi realistici */
 const WallWithOpenings3D: React.FC<{
   wall: Wall;
   openings: Opening[];
   wallColor: string;
+  roomWallPalette?: Array<{ room: DetectedRoom; wallColor: string }>;
   showBaseboards: boolean;
   centerX: number;
   centerZ: number;
-}> = React.memo(({ wall, openings, wallColor, showBaseboards, centerX, centerZ }) => {
+}> = React.memo(({ wall, openings, wallColor, roomWallPalette, showBaseboards, centerX, centerZ }) => {
   const len = wallLength(wall);
   const angle = wallAngleRad(wall);
-  const midX = (wall.start.x + wall.end.x) / 2 - centerX;
-  const midZ = (wall.start.y + wall.end.y) / 2 - centerZ;
+  const midWorldX = (wall.start.x + wall.end.x) / 2;
+  const midWorldY = (wall.start.y + wall.end.y) / 2;
+  const midX = midWorldX - centerX;
+  const midZ = midWorldY - centerZ;
 
-  // Genera la geometria CSG solo quando cambiano muro o aperture del muro
-  const geometry = useMemo(
-    () => buildWallGeometryWithCSG(wall, openings),
-    [wall, openings]
-  );
+  // Genera la geometria CSG e applica vertexColors per faccia quando almeno una stanza adiacente ha colore personalizzato
+  const { geometry, useVertexColors } = useMemo(() => {
+    const cosA = Math.cos(angle);
+    const sinA = Math.sin(angle);
+    const defaultNorm = wallColor.toLowerCase();
+
+    const findSideColor = (localX: number, sideSign: 1 | -1): string => {
+      if (!roomWallPalette || roomWallPalette.length === 0) return wallColor;
+      for (const extra of [0.2, 0.36]) {
+        const lz = sideSign * (wall.thickness / 2 + extra);
+        const wx = midWorldX + localX * cosA - lz * sinA;
+        const wy = midWorldY + localX * sinA + lz * cosA;
+        for (const entry of roomWallPalette) {
+          if (entry.room.containsPoint(wx, wy)) {
+            return entry.wallColor;
+          }
+        }
+      }
+      return wallColor;
+    };
+
+    let hasCustomSideColor = false;
+    let needsSubdivision = false;
+
+    if (roomWallPalette && roomWallPalette.length > 0) {
+      const posSet = new Set<string>();
+      const negSet = new Set<string>();
+      const samples = Math.max(4, Math.min(24, Math.ceil(len / 0.35)));
+      for (let s = 0; s <= samples; s++) {
+        const lx = ((s / samples) - 0.5) * len * 0.92;
+        const cPos = findSideColor(lx, 1).toLowerCase();
+        const cNeg = findSideColor(lx, -1).toLowerCase();
+        posSet.add(cPos);
+        negSet.add(cNeg);
+        if (cPos !== defaultNorm || cNeg !== defaultNorm) {
+          hasCustomSideColor = true;
+        }
+      }
+      if (posSet.size > 1 || negSet.size > 1) {
+        needsSubdivision = true;
+      }
+    }
+
+    const segs = needsSubdivision ? Math.min(28, Math.max(4, Math.ceil(len / 0.25))) : 1;
+    const rawGeo = buildWallGeometryWithCSG(wall, openings, segs);
+
+    if (!hasCustomSideColor) {
+      return { geometry: rawGeo, useVertexColors: false };
+    }
+
+    const geo = rawGeo.index ? rawGeo.toNonIndexed() : rawGeo;
+    if (geo !== rawGeo) {
+      rawGeo.dispose();
+    }
+
+    const posAttr = geo.attributes.position;
+    const vertCount = posAttr.count;
+    const colors = new Float32Array(vertCount * 3);
+    const colorCache = new Map<string, THREE.Color>();
+    const getColorObj = (hex: string): THREE.Color => {
+      const k = hex.toLowerCase();
+      let c = colorCache.get(k);
+      if (!c) {
+        c = new THREE.Color(hex);
+        colorCache.set(k, c);
+      }
+      return c;
+    };
+
+    const v0 = new THREE.Vector3();
+    const v1 = new THREE.Vector3();
+    const v2 = new THREE.Vector3();
+    const e1 = new THREE.Vector3();
+    const e2 = new THREE.Vector3();
+    const triN = new THREE.Vector3();
+
+    for (let i = 0; i < vertCount; i += 3) {
+      v0.fromBufferAttribute(posAttr, i);
+      v1.fromBufferAttribute(posAttr, i + 1);
+      v2.fromBufferAttribute(posAttr, i + 2);
+      e1.subVectors(v1, v0);
+      e2.subVectors(v2, v0);
+      triN.crossVectors(e1, e2);
+      const nLen = triN.length();
+
+      let hex = wallColor;
+      if (nLen > 1e-8 && Math.abs(triN.z) > 0.55 * nLen) {
+        const sideSign: 1 | -1 = triN.z > 0 ? 1 : -1;
+        const cx = (v0.x + v1.x + v2.x) / 3;
+        hex = findSideColor(cx, sideSign);
+      }
+
+      const col = getColorObj(hex);
+      for (let k = 0; k < 3; k++) {
+        const idx = (i + k) * 3;
+        colors[idx] = col.r;
+        colors[idx + 1] = col.g;
+        colors[idx + 2] = col.b;
+      }
+    }
+
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    return { geometry: geo, useVertexColors: true };
+  }, [wall, openings, wallColor, roomWallPalette, angle, len, midWorldX, midWorldY]);
 
   const plasterMaps = useMemo(
     () => getWallPlasterTextures(Math.max(1, len / 2.2), Math.max(1, wall.height / 2.2)),
@@ -115,10 +299,12 @@ const WallWithOpenings3D: React.FC<{
 
   return (
     <group position={[midX, 0, midZ]} rotation={[0, -angle, 0]}>
-      {/* Muro intonacato PBR con fori CSG */}
+      {/* Muro intonacato PBR con fori CSG e colori pareti per singola stanza */}
       <mesh geometry={geometry} castShadow receiveShadow>
         <meshStandardMaterial
-          color={wallColor}
+          key={useVertexColors ? 'vc' : 'flat'}
+          color={useVertexColors ? '#ffffff' : wallColor}
+          vertexColors={useVertexColors}
           bumpMap={plasterMaps.bumpMap}
           bumpScale={0.0055}
           roughnessMap={plasterMaps.roughnessMap ?? null}
@@ -430,12 +616,127 @@ const WallWithOpenings3D: React.FC<{
 
 WallWithOpenings3D.displayName = 'WallWithOpenings3D';
 
-/** Soletta pavimento PBR isolata dai muri con supporto solai interpiano e fori automatici per le scale */
+function getFloorMaterialParams(floorTexture: FloorTextureType) {
+  const bumpScale =
+    floorTexture === 'prato'
+      ? 0.022
+      : floorTexture === 'parquet'
+        ? 0.014
+        : floorTexture === 'cotto'
+          ? 0.016
+          : floorTexture === 'piastrelle'
+            ? 0.013
+            : floorTexture === 'marmo'
+              ? 0.006
+              : 0.008;
+  const metalness =
+    floorTexture === 'marmo'
+      ? 0.06
+      : floorTexture === 'piastrelle'
+        ? 0.04
+        : floorTexture === 'prato'
+          ? 0
+          : 0.02;
+  const envMapIntensity =
+    floorTexture === 'marmo'
+      ? 1.35
+      : floorTexture === 'piastrelle'
+        ? 1.15
+        : floorTexture === 'prato'
+          ? 0.45
+          : 0.9;
+  return { bumpScale, metalness, envMapIntensity };
+}
+
+/** Pavimento PBR di una singola stanza con UV in metri reali (misure cm e posa esatte senza giunture tra strip) */
+const RoomFloorStrips3D: React.FC<{
+  strips: FloorStrip[];
+  finish: RoomFinish;
+  thickness: number;
+  topY: number;
+  centerX: number;
+  centerZ: number;
+}> = React.memo(({ strips, finish, thickness, topY, centerX, centerZ }) => {
+  const floorPbr = useMemo(
+    () => getFloorPbrTexturesMetric(finish),
+    [
+      finish.floorTexture,
+      finish.floorColor,
+      finish.elementWidthCm,
+      finish.elementLengthCm,
+      finish.layingPattern,
+      finish.layingRotation,
+    ]
+  );
+
+  useEffect(() => {
+    return () => {
+      floorPbr.map.dispose();
+      floorPbr.bumpMap.dispose();
+      floorPbr.roughnessMap.dispose();
+    };
+  }, [floorPbr]);
+
+  const stripGeometries = useMemo(
+    () =>
+      strips.map((strip) =>
+        buildWorldUvBoxGeometry(
+          strip.width,
+          thickness,
+          strip.height,
+          strip.x + strip.width / 2,
+          strip.y + strip.height / 2
+        )
+      ),
+    [strips, thickness]
+  );
+
+  useEffect(() => {
+    return () => {
+      stripGeometries.forEach((g) => g.dispose());
+    };
+  }, [stripGeometries]);
+
+  const { bumpScale, metalness, envMapIntensity } = getFloorMaterialParams(finish.floorTexture);
+  const matKey = `${finish.floorTexture}_${finish.floorColor}_${finish.elementWidthCm}x${finish.elementLengthCm}_${finish.layingPattern}_${finish.layingRotation ?? 0}`;
+
+  return (
+    <group>
+      {strips.map((strip, idx) => (
+        <mesh
+          key={idx}
+          geometry={stripGeometries[idx]}
+          position={[
+            strip.x + strip.width / 2 - centerX,
+            topY - thickness / 2,
+            strip.y + strip.height / 2 - centerZ,
+          ]}
+          receiveShadow
+        >
+          <meshStandardMaterial
+            key={matKey}
+            color="#ffffff"
+            map={floorPbr.map}
+            bumpMap={floorPbr.bumpMap}
+            bumpScale={bumpScale}
+            roughnessMap={floorPbr.roughnessMap}
+            roughness={1}
+            metalness={metalness}
+            envMapIntensity={envMapIntensity}
+          />
+        </mesh>
+      ))}
+    </group>
+  );
+});
+
+RoomFloorStrips3D.displayName = 'RoomFloorStrips3D';
+
+/** Soletta pavimento PBR isolata dai muri con supporto solai interpiano, pavimenti per stanza e fori scale */
 const FloorSlab3D: React.FC<{
   floorW: number;
   floorD: number;
-  floorTexture: FloorTextureType;
-  floorColor?: string;
+  defaultFinish: RoomFinish;
   centerX: number;
   centerZ: number;
   slabCenterX: number;
@@ -444,12 +745,12 @@ const FloorSlab3D: React.FC<{
   showPlinth: boolean;
   floorStrips?: FloorStrip[];
   stairCutouts?: StairCutout2D[];
+  hasPerRoomFloors: boolean;
 }> = React.memo(
   ({
     floorW,
     floorD,
-    floorTexture,
-    floorColor,
+    defaultFinish,
     centerX,
     centerZ,
     slabCenterX,
@@ -458,10 +759,18 @@ const FloorSlab3D: React.FC<{
     showPlinth,
     floorStrips,
     stairCutouts,
+    hasPerRoomFloors,
   }) => {
     const floorPbr = useMemo(
-      () => getFloorPbrTextures(floorTexture, floorW / 1.85, floorD / 1.85, floorColor),
-      [floorTexture, floorW, floorD, floorColor]
+      () => getFloorPbrTexturesMetric(defaultFinish),
+      [
+        defaultFinish.floorTexture,
+        defaultFinish.floorColor,
+        defaultFinish.elementWidthCm,
+        defaultFinish.elementLengthCm,
+        defaultFinish.layingPattern,
+        defaultFinish.layingRotation,
+      ]
     );
 
     useEffect(() => {
@@ -471,6 +780,20 @@ const FloorSlab3D: React.FC<{
         floorPbr.roughnessMap.dispose();
       };
     }, [floorPbr]);
+
+    // Geometria solaio intero con UV metriche reali
+    const fullBoxGeometry = useMemo(() => {
+      if ((stairCutouts && stairCutouts.length > 0) || (floorStrips && floorStrips.length > 0)) {
+        return null;
+      }
+      return buildWorldUvBoxGeometry(floorW, slabThickness, floorD, slabCenterX, slabCenterZ);
+    }, [stairCutouts, floorStrips, floorW, slabThickness, floorD, slabCenterX, slabCenterZ]);
+
+    useEffect(() => {
+      return () => {
+        fullBoxGeometry?.dispose();
+      };
+    }, [fullBoxGeometry]);
 
     // Geometria solaio forato (Shape + Path holes) quando il piano inferiore ha una scala
     const cutoutGeometry = useMemo(() => {
@@ -531,11 +854,12 @@ const FloorSlab3D: React.FC<{
         depth: slabThickness,
         bevelEnabled: false,
       });
-      // Normalizza UVs in scala metrica coerente con floorW/floorD
+      // UV in metri reali del mondo per coerenza con getFloorPbrTexturesMetric
+      const pos = geo.attributes.position;
       const uv = geo.attributes.uv;
-      if (uv) {
+      if (pos && uv) {
         for (let i = 0; i < uv.count; i++) {
-          uv.setXY(i, (uv.getX(i) + hw) / floorW, (uv.getY(i) + hd) / floorD);
+          uv.setXY(i, slabCenterX + pos.getX(i), slabCenterZ - pos.getY(i));
         }
         uv.needsUpdate = true;
       }
@@ -550,73 +874,67 @@ const FloorSlab3D: React.FC<{
       };
     }, [cutoutGeometry]);
 
-    const bumpScale =
-      floorTexture === 'prato'
-        ? 0.022
-        : floorTexture === 'parquet'
-          ? 0.014
-          : floorTexture === 'piastrelle'
-            ? 0.013
-            : 0.008;
+    if (floorStrips && floorStrips.length > 0) {
+      return (
+        <RoomFloorStrips3D
+          strips={floorStrips}
+          finish={defaultFinish}
+          thickness={slabThickness}
+          topY={0}
+          centerX={centerX}
+          centerZ={centerZ}
+        />
+      );
+    }
+
+    const { bumpScale, metalness, envMapIntensity } = getFloorMaterialParams(
+      defaultFinish.floorTexture
+    );
+    const matKey = `${defaultFinish.floorTexture}_${defaultFinish.floorColor}_${defaultFinish.elementWidthCm}x${defaultFinish.elementLengthCm}_${defaultFinish.layingPattern}_${defaultFinish.layingRotation ?? 0}`;
 
     const material = (
       <meshStandardMaterial
-        key={`${floorTexture}_${floorColor ?? ''}`}
+        key={matKey}
         color="#ffffff"
         map={floorPbr.map}
         bumpMap={floorPbr.bumpMap}
         bumpScale={bumpScale}
         roughnessMap={floorPbr.roughnessMap}
         roughness={1}
-        metalness={floorTexture === 'piastrelle' ? 0.04 : floorTexture === 'prato' ? 0 : 0.02}
-        envMapIntensity={floorTexture === 'piastrelle' ? 1.15 : floorTexture === 'prato' ? 0.45 : 0.9}
+        metalness={metalness}
+        envMapIntensity={envMapIntensity}
       />
     );
 
-    if (floorStrips && floorStrips.length > 0) {
-      return (
-        <group>
-          {floorStrips.map((strip, idx) => (
-            <mesh
-              key={idx}
-              position={[
-                strip.x + strip.width / 2 - centerX,
-                -slabThickness / 2,
-                strip.y + strip.height / 2 - centerZ,
-              ]}
-              receiveShadow
-            >
-              <boxGeometry args={[strip.width, slabThickness, strip.height]} />
-              {material}
-            </mesh>
-          ))}
-        </group>
-      );
-    }
-
     const offX = slabCenterX - centerX;
     const offZ = slabCenterZ - centerZ;
+    // Se ogni stanza ha il proprio rivestimento pavimento sopra, abbassa la soletta strutturale di 6mm per evitare Z-fighting
+    const baseTopY = hasPerRoomFloors ? -0.006 : 0;
 
     return (
       <group>
         {cutoutGeometry ? (
           <mesh
             geometry={cutoutGeometry}
-            position={[offX, -slabThickness, offZ]}
+            position={[offX, baseTopY - slabThickness, offZ]}
             castShadow
             receiveShadow
           >
             {material}
           </mesh>
-        ) : (
-          <mesh position={[offX, -slabThickness / 2, offZ]} castShadow receiveShadow>
-            <boxGeometry args={[floorW, slabThickness, floorD]} />
+        ) : fullBoxGeometry ? (
+          <mesh
+            geometry={fullBoxGeometry}
+            position={[offX, baseTopY - slabThickness / 2, offZ]}
+            castShadow
+            receiveShadow
+          >
             {material}
           </mesh>
-        )}
+        ) : null}
         {/* Basamento architettonico elegante sotto la soletta del piano terra */}
         {showPlinth && (
-          <mesh position={[offX, -slabThickness - 0.035, offZ]} receiveShadow>
+          <mesh position={[offX, baseTopY - slabThickness - 0.035, offZ]} receiveShadow>
             <boxGeometry args={[floorW + 0.14, 0.07, floorD + 0.14]} />
             <meshStandardMaterial color="#3b4252" roughness={0.85} metalness={0.05} />
           </mesh>
@@ -634,6 +952,10 @@ export const RoomMesh3D: React.FC<RoomMesh3DProps> = ({
   floorTexture,
   floorColor,
   wallColor,
+  renderSettings,
+  rooms,
+  roomFinishes,
+  activeRoomFinish,
   showRoof,
   showBaseboards = true,
   showDemolishedWalls = false,
@@ -651,6 +973,47 @@ export const RoomMesh3D: React.FC<RoomMesh3DProps> = ({
   const demolishedWalls = useMemo(() => walls.filter((w) => w.demolished), [walls]);
   const floorW = Math.max(2, bounds.width);
   const floorD = Math.max(2, bounds.height);
+
+  const fallbackRenderSettings: RenderSettings = useMemo(
+    () =>
+      renderSettings ?? {
+        timeOfDay: 11.5,
+        cameraMode: 'dollhouse',
+        floorTexture,
+        floorColor,
+        wallColor,
+        showGrid3D: false,
+      },
+    [renderSettings, floorTexture, floorColor, wallColor]
+  );
+
+  const defaultFinish: RoomFinish = useMemo(
+    () => activeRoomFinish ?? getDefaultRoomFinish(fallbackRenderSettings),
+    [activeRoomFinish, fallbackRenderSettings]
+  );
+
+  // Risolvi la finitura effettiva di ogni stanza del piano
+  const resolvedRooms = useMemo(() => {
+    if (!rooms || rooms.length === 0) return [];
+    return rooms.map((rm) => ({
+      room: rm,
+      finish: resolveRoomFinish(rm, roomFinishes, fallbackRenderSettings).finish,
+      clippedStrips: subtractCutoutsFromStrips(rm.floorStrips, stairCutouts),
+    }));
+  }, [rooms, roomFinishes, fallbackRenderSettings, stairCutouts]);
+
+  const roomWallPalette = useMemo(
+    () =>
+      resolvedRooms.map((r) => ({
+        room: r.room,
+        wallColor: r.finish.wallColor,
+      })),
+    [resolvedRooms]
+  );
+
+  // Usa i pavimenti per singola stanza quando siamo in vista edificio/piano intero e ci sono stanze rilevate
+  const renderPerRoomFloors =
+    !(floorStrips && floorStrips.length > 0) && resolvedRooms.length > 0;
 
   // Raggruppa le aperture per muro
   const openingsByWall = useMemo(() => {
@@ -678,13 +1041,12 @@ export const RoomMesh3D: React.FC<RoomMesh3DProps> = ({
         </mesh>
       )}
 
-      {/* Soletta pavimento dell'abitazione, del singolo piano (con eventuali fori scale) o della stanza */}
+      {/* Soletta strutturale o pavimento singola stanza isolata */}
       {walls.length > 0 && (
         <FloorSlab3D
           floorW={floorW}
           floorD={floorD}
-          floorTexture={floorTexture}
-          floorColor={floorColor}
+          defaultFinish={defaultFinish}
           centerX={effectiveCenterX}
           centerZ={effectiveCenterZ}
           slabCenterX={bounds.centerX}
@@ -693,16 +1055,34 @@ export const RoomMesh3D: React.FC<RoomMesh3DProps> = ({
           showPlinth={showGroundPlane}
           floorStrips={floorStrips}
           stairCutouts={stairCutouts}
+          hasPerRoomFloors={renderPerRoomFloors}
         />
       )}
 
-      {/* Muri attivi con fori CSG e battiscopa */}
+      {/* Rivestimento pavimento personalizzato per ogni singola stanza (tipo, colore, cm, tipo di posa) */}
+      {renderPerRoomFloors &&
+        resolvedRooms.map(({ room, finish, clippedStrips }) =>
+          clippedStrips.length > 0 ? (
+            <RoomFloorStrips3D
+              key={`floor_${room.id}`}
+              strips={clippedStrips}
+              finish={finish}
+              thickness={0.008}
+              topY={0.001}
+              centerX={effectiveCenterX}
+              centerZ={effectiveCenterZ}
+            />
+          ) : null
+        )}
+
+      {/* Muri attivi con fori CSG, colori interni per stanza e battiscopa */}
       {activeWalls.map((wall) => (
         <WallWithOpenings3D
           key={wall.id}
           wall={wall}
           openings={openingsByWall.get(wall.id) ?? EMPTY_OPENINGS}
           wallColor={wallColor}
+          roomWallPalette={roomWallPalette}
           showBaseboards={showBaseboards}
           centerX={effectiveCenterX}
           centerZ={effectiveCenterZ}

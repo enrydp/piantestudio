@@ -28,7 +28,7 @@ const SHORTCUTS: { group: string; items: { keys: string; desc: string }[] }[] = 
     ],
   },
   {
-    group: 'Arredamento (Step 2)',
+    group: 'Arredamento (Step 3)',
     items: [
       { keys: 'R / Shift + R', desc: 'Ruota mobile +15° / -15°' },
       { keys: 'Shift + Click', desc: 'Selezione multipla mobili' },
@@ -36,7 +36,7 @@ const SHORTCUTS: { group: string; items: { keys: string; desc: string }[] }[] = 
     ],
   },
   {
-    group: 'Rendering 3D (Step 3)',
+    group: 'Rendering 3D (Step 4)',
     items: [
       { keys: 'W A S D / Frecce', desc: 'Cammina dentro casa (Prima persona)' },
       { keys: 'Trascina mouse', desc: 'Orbita camera o ruota sguardo' },

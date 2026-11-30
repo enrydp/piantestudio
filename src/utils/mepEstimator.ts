@@ -1280,7 +1280,7 @@ export function estimateMepAndPaint(
           {
             ok: true,
             label: 'Nessuna utenza idrica inserita',
-            detail: 'Aggiungi sanitari, cucina o lavatrice nello Step 2 per calcolare tubi e scarichi.',
+            detail: 'Aggiungi sanitari, cucina o lavatrice nello Step 3 per calcolare tubi e scarichi.',
           },
         ]
       : [

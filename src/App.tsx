@@ -107,7 +107,7 @@ export const App: React.FC = () => {
         return;
       }
 
-      if (step < 3) {
+      if (step < 4) {
         if (!mod && e.key.toLowerCase() === 'v') {
           setActiveTool('select');
           return;
@@ -136,7 +136,7 @@ export const App: React.FC = () => {
         return;
       }
 
-      if (step === 2) {
+      if (step === 3) {
         if (!mod && e.key.toLowerCase() === 'r') {
           e.preventDefault();
           rotateSelectedFurniture(e.shiftKey ? -15 : 15);
@@ -161,7 +161,7 @@ export const App: React.FC = () => {
         } else if (step === 1 && selectedOpeningId) {
           e.preventDefault();
           deleteOpening(selectedOpeningId);
-        } else if (step === 2) {
+        } else if (step === 3) {
           e.preventDefault();
           deleteSelectedFurniture();
         }
@@ -241,19 +241,19 @@ export const App: React.FC = () => {
         />
 
         <main className="flex-1 relative min-w-0 min-h-0 flex">
-          {step < 3 ? (
+          {step < 4 ? (
             <FloorplanCanvas
               onLoadSampleFloorplan={handleLoadSampleFloorplan}
               externalFileInputRef={fileInputRef}
             />
-          ) : step === 3 ? (
+          ) : step === 4 ? (
             <Scene3D ref={scene3DRef} paused={Boolean(pathTracerSource)} />
           ) : (
             <MepEstimatorView activeTab={mepTab} onChangeTab={setMepTab} />
           )}
         </main>
 
-        {step < 4 && (
+        {step < 5 && (
           <RightPropertiesPanel
             onTriggerUploadFloorplan={handleTriggerUploadFloorplan}
             onLoadSampleFloorplan={handleLoadSampleFloorplan}

@@ -57,11 +57,13 @@ import {
 } from '../utils/geometry';
 import { loadFloorplanFile } from '../utils/pdf';
 import { getReferenceGhostLevel } from '../utils/levels';
+import { detectRooms } from '../utils/rooms';
 import { isCadFile, parseCadFile, type ParsedCadDocument } from '../utils/cadImport';
 import { CadImportModal } from '../components/CadImportModal';
 import { WallLayer } from './WallLayer';
 import { OpeningLayer } from './OpeningLayer';
 import { FurnitureLayer } from './FurnitureLayer';
+import { RoomFinishesLayer } from './RoomFinishesLayer';
 
 interface FloorplanCanvasProps {
   onLoadSampleFloorplan: () => void;
@@ -113,6 +115,8 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
     selectedFurnitureIds,
     selectFurniture,
     toggleFurnitureSelection,
+    selectedRoomId2D,
+    setSelectedRoomId2D,
     clearSelection,
     setFloorplan,
     applyCadImport,
@@ -140,6 +144,11 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
   const ghostLevel = useMemo(
     () => (showGhostLevel ? getReferenceGhostLevel(project) : null),
     [showGhostLevel, project]
+  );
+
+  const detectedRooms = useMemo(
+    () => (step === 2 || step === 3 ? detectRooms(project.walls, project.furniture) : []),
+    [step, project.walls, project.furniture]
   );
 
   const isDark = theme === 'dark';
@@ -525,8 +534,17 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
       return;
     }
 
-    // STEP 2: Auto-arredamento cliccando dentro una stanza
-    if (step === 2 && autoFurnishMode) {
+    // STEP 2: Colori e Pavimenti — clicca in una stanza per selezionarla
+    if (step === 2 && activeTool === 'select') {
+      const hitRoom = detectedRooms.find((r) => r.containsPoint(ptMeters.x, ptMeters.y));
+      if (hitRoom) {
+        setSelectedRoomId2D(hitRoom.id);
+        return;
+      }
+    }
+
+    // STEP 3: Auto-arredamento cliccando dentro una stanza
+    if (step === 3 && autoFurnishMode) {
       const box = detectRoomBoxAtPoint(ptMeters, project.walls);
       const generated = generateAutoFurnishLayout(autoFurnishMode, box, generateId);
       const opt = AUTO_ROOM_OPTIONS.find((o) => o.id === autoFurnishMode);
@@ -536,7 +554,7 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
 
     // Click sullo sfondo dello Stage
     if (e.target === stage) {
-      if (step === 2 && activeTool === 'select') {
+      if (step === 3 && activeTool === 'select') {
         if (!e.evt.shiftKey) clearSelection();
         setMarquee({ start: ptMeters, end: ptMeters });
       } else {
@@ -846,9 +864,11 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
           activeTool === 'align_floorplan' ||
           activeTool === 'place_opening' ||
           activeTool === 'demolish' ||
-          (step === 2 && Boolean(autoFurnishMode))
+          (step === 3 && Boolean(autoFurnishMode))
         ? 'cursor-crosshair'
-        : 'cursor-default';
+        : step === 2 && activeTool === 'select'
+          ? 'cursor-pointer'
+          : 'cursor-default';
 
   const showEmptyDropzone =
     step === 0 &&
@@ -856,7 +876,7 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
     project.walls.length === 0 &&
     !ghostLevel;
   // Quando la piantina di riferimento è visibile (Step 0 e Step 1), rende i muri sfumati per vedere porte e finestre sottostanti
-  const effectiveWallOpacity = step !== 2 && Boolean(project.floorplan) ? wallOpacity : 1;
+  const effectiveWallOpacity = step < 2 && Boolean(project.floorplan) ? wallOpacity : 1;
 
   return (
     <div
@@ -933,8 +953,8 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
             ))}
           </Group>
 
-          {/* Immagine piantina di riferimento (nascosta nella fase di arredamento) */}
-          {step !== 2 && floorplanImg && floorplanMeters && project.floorplan && (
+          {/* Immagine piantina di riferimento (nascosta in Colori/Pavimenti e Arredamento) */}
+          {step < 2 && floorplanImg && floorplanMeters && project.floorplan && (
             <KonvaImage
               image={floorplanImg}
               x={metersToWorld(project.floorplan.offsetX ?? 0)}
@@ -944,6 +964,21 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
               height={metersToWorld(floorplanMeters.height)}
               opacity={project.floorplan.opacity}
               listening={false}
+            />
+          )}
+
+          {/* Pavimenti e finiture per singola stanza (interattivi in Step 2, sfondo realistico in Step 3) */}
+          {(step === 2 || step === 3) && detectedRooms.length > 0 && (
+            <RoomFinishesLayer
+              rooms={detectedRooms}
+              roomFinishes={project.roomFinishes}
+              renderSettings={project.renderSettings}
+              selectedRoomId={step === 2 ? selectedRoomId2D : null}
+              interactive={step === 2 && activeTool === 'select'}
+              showBadges={step === 2}
+              viewScale={view.scale}
+              opacity={step === 2 ? 0.94 : 0.72}
+              onSelectRoom={(id) => setSelectedRoomId2D(id)}
             />
           )}
 
@@ -1111,12 +1146,12 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
             </Group>
           )}
 
-          {/* Mobili (visibili in Step 2 e in anteprima passiva negli altri step) */}
+          {/* Mobili (visibili in Step 3 e in anteprima passiva negli altri step) */}
           <FurnitureLayer
             furniture={project.furniture}
-            selectedIds={step === 2 ? selectedFurnitureIds : []}
+            selectedIds={step === 3 ? selectedFurnitureIds : []}
             conflicts={conflicts}
-            interactive={step === 2 && activeTool === 'select'}
+            interactive={step === 3 && activeTool === 'select'}
             isDark={isDark}
             onSelect={(id, multi) => {
               if (multi) toggleFurnitureSelection(id);
@@ -1414,7 +1449,13 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
         </div>
       )}
 
-      {step === 2 && autoFurnishMode && (
+      {step === 2 && detectedRooms.length > 0 && (
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1.5 rounded-xl bg-blue-600/95 text-white shadow-md text-xs font-medium pointer-events-none">
+          Colori e Pavimenti: clicca su una stanza per scegliere pavimento, colore, misure, posa e colore muri
+        </div>
+      )}
+
+      {step === 3 && autoFurnishMode && (
         <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 px-3.5 py-2 rounded-xl bg-violet-600 text-white shadow-lg text-xs font-medium flex items-center gap-2 pointer-events-none">
           <span>
             Auto-arredamento:{' '}
@@ -1426,8 +1467,8 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
         </div>
       )}
 
-      {/* Avviso rosso collisioni mobili (Step 2) */}
-      {step === 2 && conflictCount > 0 && (
+      {/* Avviso rosso collisioni mobili (Step 3) */}
+      {step === 3 && conflictCount > 0 && (
         <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 px-3.5 py-2 rounded-xl bg-red-600 text-white shadow-lg text-xs font-medium flex items-center gap-2">
           <AlertTriangle className="w-4 h-4 shrink-0" />
           <span>

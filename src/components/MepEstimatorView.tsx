@@ -1083,7 +1083,7 @@ export const MepEstimatorView: React.FC<MepEstimatorViewProps> = ({
 
             {estimate.plumbing.fixtures.length === 0 ? (
               <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-dashed border-slate-300 dark:border-slate-700 text-xs text-slate-500 text-center">
-                Nessun punto acqua rilevato (Lavabo, WC, Doccia, Vasca, Cucina o Lavatrice). Inseriscili nello <strong>Step 2 (Arredamento)</strong> per calcolare automaticamente i metri di tubo multistrato e gli scarichi.
+                Nessun punto acqua rilevato (Lavabo, WC, Doccia, Vasca, Cucina o Lavatrice). Inseriscili nello <strong>Step 3 (Arredamento)</strong> per calcolare automaticamente i metri di tubo multistrato e gli scarichi.
               </div>
             ) : (
               <>
@@ -1398,7 +1398,7 @@ export const MepEstimatorView: React.FC<MepEstimatorViewProps> = ({
 
             {estimate.hvac.terminals.length === 0 ? (
               <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-dashed border-slate-300 dark:border-slate-700 text-xs text-slate-500 text-center">
-                Nessuno split o termosifone posizionato in pianta. Vai nello <strong>Step 2 → categoria &ldquo;Impianti&rdquo;</strong> per inserire <strong>Split alti/bassi</strong>, <strong>Termosifoni</strong>, <strong>Scaldasalviette</strong>, <strong>Pompa di calore (Monoblocco o Splittata)</strong> e <strong>Caldaia (Gas o Pellet)</strong>.
+                Nessuno split o termosifone posizionato in pianta. Vai nello <strong>Step 3 → categoria &ldquo;Impianti&rdquo;</strong> per inserire <strong>Split alti/bassi</strong>, <strong>Termosifoni</strong>, <strong>Scaldasalviette</strong>, <strong>Pompa di calore (Monoblocco o Splittata)</strong> e <strong>Caldaia (Gas o Pellet)</strong>.
               </div>
             ) : (
               <>

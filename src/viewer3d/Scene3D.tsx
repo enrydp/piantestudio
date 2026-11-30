@@ -26,6 +26,7 @@ import { useProjectStore } from '../store/useProjectStore';
 import { getWallsBounds } from '../utils/geometry';
 import { getAllLevelsBounds, getOrderedLevelsWithElevation } from '../utils/levels';
 import { clipWallsAndOpeningsForRoom, detectRooms, type DetectedRoom } from '../utils/rooms';
+import { getRoomDisplayName, resolveRoomFinish } from '../utils/floorFinishes';
 import { captureHighResPng, exportSceneToGlb } from '../utils/export3d';
 import { RoomMesh3D, type StairCutout2D } from './RoomMesh3D';
 import { FurnitureMesh3D } from './FurnitureMesh3D';
@@ -517,13 +518,17 @@ const SceneContent: React.FC<{
     if (activeRoom) {
       const clipped = clipWallsAndOpeningsForRoom(walls, openings, activeRoom);
       const furnSet = new Set(activeRoom.furnitureIds);
+      const resolvedActive = resolveRoomFinish(activeRoom, project.roomFinishes, renderSettings).finish;
       return [
         {
           id: activeRoom.id,
-          name: activeRoom.name,
+          name: getRoomDisplayName(activeRoom, project.roomFinishes, renderSettings),
           walls: clipped.walls,
           openings: clipped.openings,
           furniture: furniture.filter((f) => furnSet.has(f.id)),
+          rooms: [activeRoom],
+          roomFinishes: project.roomFinishes,
+          activeRoomFinish: resolvedActive,
           yOffset: 0,
           slabThickness: 0.04,
           showGroundPlane: true,
@@ -543,6 +548,9 @@ const SceneContent: React.FC<{
           walls,
           openings,
           furniture,
+          rooms: detectedRooms,
+          roomFinishes: project.roomFinishes,
+          activeRoomFinish: undefined,
           yOffset: 0,
           slabThickness: 0.04,
           showGroundPlane: true,
@@ -567,12 +575,16 @@ const SceneContent: React.FC<{
             }))
         : [];
       const explodedGap = levelViewMode === 'exploded' ? idx * 1.45 : 0;
+      const lvlRooms = detectRooms(lvl.walls, lvl.furniture);
       return {
         id: lvl.id,
         name: lvl.name,
         walls: lvl.walls,
         openings: lvl.openings,
         furniture: lvl.furniture,
+        rooms: lvlRooms,
+        roomFinishes: lvl.roomFinishes,
+        activeRoomFinish: undefined,
         yOffset: lvl.elevationY - lowestElev + explodedGap,
         slabThickness: idx === 0 ? 0.04 : lvl.slabThickness || 0.25,
         showGroundPlane: idx === 0,
@@ -580,7 +592,19 @@ const SceneContent: React.FC<{
         stairCutouts: cutouts,
       };
     });
-  }, [activeRoom, isMultiLevelStacked, orderedLevels, project.activeLevelId, walls, openings, furniture, levelViewMode]);
+  }, [
+    activeRoom,
+    isMultiLevelStacked,
+    orderedLevels,
+    project.activeLevelId,
+    project.roomFinishes,
+    walls,
+    openings,
+    furniture,
+    detectedRooms,
+    renderSettings,
+    levelViewMode,
+  ]);
 
   const visibleData = useMemo(() => {
     if (activeRoom) {
@@ -713,7 +737,11 @@ const SceneContent: React.FC<{
             : 0.72;
 
   // Versione sintetica della scena per aggiornare la stilizzazione Cartoon/Schizzo quando cambia layout o finiture
-  const stylizerVersion = `${contactKey}_${renderSettings.floorTexture}_${renderSettings.floorColor ?? ''}_${renderSettings.wallColor}_${showRoof}_${showBaseboards}_${visibleData.totalOpeningsCount}`;
+  const finishesSig = useMemo(
+    () => JSON.stringify(project.roomFinishes ?? {}),
+    [project.roomFinishes]
+  );
+  const stylizerVersion = `${contactKey}_${renderSettings.floorTexture}_${renderSettings.floorColor ?? ''}_${renderSettings.wallColor}_${finishesSig}_${showRoof}_${showBaseboards}_${visibleData.totalOpeningsCount}`;
 
   return (
     <>
@@ -834,6 +862,10 @@ const SceneContent: React.FC<{
               floorTexture={renderSettings.floorTexture}
               floorColor={renderSettings.floorColor}
               wallColor={renderSettings.wallColor}
+              renderSettings={renderSettings}
+              rooms={lvl.rooms}
+              roomFinishes={lvl.roomFinishes}
+              activeRoomFinish={lvl.activeRoomFinish}
               showRoof={showRoof && idx === renderLevels.length - 1}
               showBaseboards={showBaseboards && !isGardenView}
               showDemolishedWalls={!activeRoom && Boolean(renderSettings.showDemolishedWalls3D)}
@@ -1021,19 +1053,20 @@ export const Scene3D = forwardRef<Scene3DHandle, Scene3DProps>(({ paused = false
             </button>
             {detectedRooms.map((room) => {
               const isSelected = activeRoom?.id === room.id;
+              const label = getRoomDisplayName(room, project.roomFinishes, project.renderSettings);
               return (
                 <button
                   key={room.id}
                   type="button"
                   onClick={() => setSelectedRoomId3D(room.id)}
-                  title={`Visualizza solo ${room.name} (${room.areaSqm} m²)`}
+                  title={`Visualizza solo ${label} (${room.areaSqm} m²)`}
                   className={`px-2.5 py-1 rounded-lg text-[11px] font-medium transition-colors cursor-pointer ${
                     isSelected
                       ? 'bg-blue-600 text-white shadow-xs font-semibold'
                       : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
                   }`}
                 >
-                  {room.name}{' '}
+                  {label}{' '}
                   <span className={isSelected ? 'text-blue-100 text-[10px]' : 'text-slate-400 text-[10px]'}>
                     {room.areaSqm} m²
                   </span>
@@ -1047,7 +1080,9 @@ export const Scene3D = forwardRef<Scene3DHandle, Scene3DProps>(({ paused = false
       {/* Badge informativo overlay in basso a sinistra */}
       <div className="absolute bottom-3 left-3 px-3 py-1.5 rounded-xl bg-white/90 dark:bg-slate-900/90 backdrop-blur border border-slate-200 dark:border-slate-700 text-[11px] text-slate-700 dark:text-slate-200 shadow-sm flex items-center gap-3 pointer-events-none">
         <span className="font-semibold text-blue-600 dark:text-blue-400">
-          {activeRoom ? `${activeRoom.name} (${activeRoom.areaSqm} m²)` : 'Tutta la casa'}
+          {activeRoom
+            ? `${getRoomDisplayName(activeRoom, project.roomFinishes, project.renderSettings)} (${activeRoom.areaSqm} m²)`
+            : 'Tutta la casa'}
         </span>
         <span className="text-slate-400">•</span>
         <span>

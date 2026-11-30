@@ -14,6 +14,7 @@ import {
   HelpCircle,
   Home,
   Moon,
+  Palette,
   Redo2,
   Sofa,
   Sun,
@@ -39,19 +40,25 @@ const STEPS: { id: WizardStep; title: string; subtitle: string; icon: React.Reac
   },
   {
     id: 2,
-    title: '2. Arredamento',
+    title: '2. Colori e Pavimenti',
+    subtitle: 'Pavimenti, posa e muri',
+    icon: <Palette className="w-4 h-4" />,
+  },
+  {
+    id: 3,
+    title: '3. Arredamento',
     subtitle: 'Catalogo e layout',
     icon: <Sofa className="w-4 h-4" />,
   },
   {
-    id: 3,
-    title: '3. Rendering 3D',
+    id: 4,
+    title: '4. Rendering 3D',
     subtitle: 'Esplora ed esporta',
     icon: <Box className="w-4 h-4" />,
   },
   {
-    id: 4,
-    title: '4. Impianti & Vernice',
+    id: 5,
+    title: '5. Impianti & Vernice',
     subtitle: 'Cavi, tubi e pittura',
     icon: <Calculator className="w-4 h-4" />,
   },
@@ -132,7 +139,9 @@ export const HeaderWizard: React.FC = () => {
           const isDone =
             (s.id === 0 && allLevels.some((l) => l.walls.length > 0)) ||
             (s.id === 1 && allLevels.some((l) => l.openings.length > 0)) ||
-            (s.id === 2 && allLevels.some((l) => l.furniture.length > 0));
+            (s.id === 2 &&
+              allLevels.some((l) => Object.keys(l.roomFinishes ?? {}).length > 0)) ||
+            (s.id === 3 && allLevels.some((l) => l.furniture.length > 0));
 
           return (
             <React.Fragment key={s.id}>

@@ -3,7 +3,7 @@
  * Tutte le coordinate geometriche (muri, aperture, mobili) sono espresse in METRI REALI.
  */
 
-export type WizardStep = 0 | 1 | 2 | 3 | 4;
+export type WizardStep = 0 | 1 | 2 | 3 | 4 | 5;
 
 export type Point2D = {
   /** Coordinata X in metri reali */
@@ -260,7 +260,44 @@ export interface Furniture {
   customGlbName?: string;
 }
 
-export type FloorTextureType = 'parquet' | 'piastrelle' | 'cemento' | 'prato';
+export type FloorTextureType =
+  | 'parquet'
+  | 'piastrelle'
+  | 'marmo'
+  | 'cotto'
+  | 'cemento'
+  | 'prato';
+
+export type FloorLayingPattern =
+  | 'dritta'
+  | 'sfalsata_50'
+  | 'sfalsata_33'
+  | 'diagonale'
+  | 'spina_italiana'
+  | 'spina_ungherese';
+
+/** Finitura personalizzata (pavimento + colore muri) per una singola stanza */
+export interface RoomFinish {
+  /** Nome personalizzato della stanza (opzionale) */
+  customName?: string;
+  /** Tipo di pavimento */
+  floorTexture: FloorTextureType;
+  /** Colore principale del pavimento HEX */
+  floorColor: string;
+  /** Larghezza singolo elemento (piastrella / listone) in cm */
+  elementWidthCm: number;
+  /** Lunghezza singolo elemento (piastrella / listone) in cm */
+  elementLengthCm: number;
+  /** Tipo di posa */
+  layingPattern: FloorLayingPattern;
+  /** Orientamento della posa (0 = orizzontale, 90 = verticale) */
+  layingRotation?: 0 | 90;
+  /** Colore pareti interne della stanza HEX */
+  wallColor: string;
+  /** Punto interno di ancoraggio in metri per mantenere l'associazione con la stanza */
+  anchor?: Point2D;
+}
+
 export type CameraMode3D = 'orbit' | 'top' | 'dollhouse' | 'first_person';
 export type RenderStylePreset = 'realistic' | 'studio' | 'evening' | 'cartoon' | 'sketch';
 export type LevelViewMode3D = 'all' | 'active' | 'exploded';
@@ -281,9 +318,11 @@ export interface FloorLevel {
   walls: Wall[];
   openings: Opening[];
   furniture: Furniture[];
+  /** Finiture (pavimento e colore pareti) per singola stanza su questo piano */
+  roomFinishes?: Record<string, RoomFinish>;
 }
 
-/** Impostazioni di rendering 3D (Step 3) */
+/** Impostazioni di rendering 3D (Step 4) */
 export interface RenderSettings {
   /** Ora del giorno (6..21) per direzione e colore del sole */
   timeOfDay: number;
@@ -291,11 +330,19 @@ export interface RenderSettings {
   cameraMode: CameraMode3D;
   /** Modalità visualizzazione livelli 3D (tutti impilati, solo attivo, vista esplosa) */
   levelViewMode3D?: LevelViewMode3D;
-  /** Texture del pavimento */
+  /** Texture del pavimento predefinita */
   floorTexture: FloorTextureType;
-  /** Colore principale del pavimento HEX (personalizzabile per piastrelle, parquet e cemento) */
+  /** Colore principale del pavimento HEX predefinito */
   floorColor?: string;
-  /** Colore pareti HEX */
+  /** Larghezza elemento pavimento predefinita (cm) */
+  floorElementWidthCm?: number;
+  /** Lunghezza elemento pavimento predefinita (cm) */
+  floorElementLengthCm?: number;
+  /** Tipo di posa predefinito */
+  floorLayingPattern?: FloorLayingPattern;
+  /** Orientamento posa predefinito */
+  floorLayingRotation?: 0 | 90;
+  /** Colore pareti HEX predefinito */
   wallColor: string;
   /** Mostra griglia di riferimento */
   showGrid3D: boolean;
@@ -339,6 +386,8 @@ export interface ProjectData {
   walls: Wall[];
   openings: Opening[];
   furniture: Furniture[];
+  /** Finiture per singola stanza del piano attivo */
+  roomFinishes?: Record<string, RoomFinish>;
   renderSettings: RenderSettings;
 }
 

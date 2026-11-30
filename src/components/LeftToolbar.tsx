@@ -165,8 +165,8 @@ export const LeftToolbar: React.FC<LeftToolbarProps> = ({
 
   return (
     <aside className="w-[76px] shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-2 flex flex-col gap-1.5 overflow-y-auto select-none z-20">
-      {/* Strumenti di navigazione base (Step 0, 1, 2) */}
-      {step < 3 && (
+      {/* Strumenti di navigazione base (Step 0, 1, 2, 3) */}
+      {step < 4 && (
         <>
           <ToolButton
             active={activeTool === 'select'}
@@ -340,8 +340,20 @@ export const LeftToolbar: React.FC<LeftToolbarProps> = ({
         </>
       )}
 
-      {/* STEP 2: Arredamento */}
+      {/* STEP 2: Colori e Pavimenti (stanza per stanza) */}
       {step === 2 && (
+        <>
+          <div className="text-[9px] font-semibold uppercase tracking-wider text-slate-400 text-center">
+            Finiture
+          </div>
+          <div className="px-1 py-2 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/70 dark:border-blue-800/60 text-[9px] text-center text-blue-700 dark:text-blue-300 leading-tight">
+            Clicca una stanza sulla pianta
+          </div>
+        </>
+      )}
+
+      {/* STEP 3: Arredamento */}
+      {step === 3 && (
         <>
           <ToolButton
             active={snapToGrid}
@@ -404,8 +416,8 @@ export const LeftToolbar: React.FC<LeftToolbarProps> = ({
         </>
       )}
 
-      {/* STEP 3: Modalità Vista 3D */}
-      {step === 3 && (
+      {/* STEP 4: Modalità Vista 3D */}
+      {step === 4 && (
         <>
           <div className="text-[9px] font-semibold uppercase tracking-wider text-slate-400 text-center">
             Vista 3D
@@ -423,8 +435,8 @@ export const LeftToolbar: React.FC<LeftToolbarProps> = ({
         </>
       )}
 
-      {/* STEP 4: Sezioni Computo Impianti & Vernice */}
-      {step === 4 && (
+      {/* STEP 5: Sezioni Computo Impianti & Vernice */}
+      {step === 5 && (
         <>
           <div className="text-[9px] font-semibold uppercase tracking-wider text-slate-400 text-center">
             Computo

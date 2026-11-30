@@ -195,8 +195,8 @@ export const LevelBar: React.FC = () => {
           </span>
         )}
 
-        {/* Controlli 2D (Step 0, 1, 2) */}
-        {step < 3 && orderedLevels.length > 1 && (
+        {/* Controlli 2D (Step 0, 1, 2, 3) */}
+        {step < 4 && orderedLevels.length > 1 && (
           <>
             <button
               type="button"
@@ -223,8 +223,8 @@ export const LevelBar: React.FC = () => {
           </>
         )}
 
-        {/* Controlli 3D (Step 3) */}
-        {step === 3 && orderedLevels.length > 1 && (
+        {/* Controlli 3D (Step 4) */}
+        {step === 4 && orderedLevels.length > 1 && (
           <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-200/70 dark:bg-slate-800 border border-slate-300/60 dark:border-slate-700">
             {(
               [
@@ -249,8 +249,8 @@ export const LevelBar: React.FC = () => {
           </div>
         )}
 
-        {/* Badge informativo in Step 4 */}
-        {step === 4 && orderedLevels.length > 1 && (
+        {/* Badge informativo in Step 5 */}
+        {step === 5 && orderedLevels.length > 1 && (
           <span className="px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 text-[10px] font-semibold whitespace-nowrap">
             Edificio {orderedLevels.length} piani • Piantina su {activeLevel?.name}
           </span>

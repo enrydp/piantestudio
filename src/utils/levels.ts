@@ -32,6 +32,14 @@ export function defaultLevelName(order: number): string {
 }
 
 export function cloneFloorLevel(lvl: FloorLevel): FloorLevel {
+  const clonedFinishes = lvl.roomFinishes
+    ? Object.fromEntries(
+        Object.entries(lvl.roomFinishes).map(([k, v]) => [
+          k,
+          { ...v, anchor: v.anchor ? { ...v.anchor } : undefined },
+        ])
+      )
+    : undefined;
   return {
     ...lvl,
     floorplan: lvl.floorplan ? { ...lvl.floorplan } : null,
@@ -47,6 +55,7 @@ export function cloneFloorLevel(lvl: FloorLevel): FloorLevel {
     })),
     openings: lvl.openings.map((o) => ({ ...o })),
     furniture: lvl.furniture.map((f) => ({ ...f })),
+    roomFinishes: clonedFinishes,
   };
 }
 
@@ -72,6 +81,7 @@ export function ensureProjectLevels(p: ProjectData): ProjectData {
       walls: p.walls,
       openings: p.openings,
       furniture: p.furniture,
+      roomFinishes: p.roomFinishes,
     };
     return {
       ...p,
@@ -94,6 +104,7 @@ export function ensureProjectLevels(p: ProjectData): ProjectData {
           walls: p.walls,
           openings: p.openings,
           furniture: p.furniture,
+          roomFinishes: p.roomFinishes,
         }
       : l
   );

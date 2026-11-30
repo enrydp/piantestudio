@@ -17,12 +17,14 @@ evaluator.useGroups = false;
  */
 export function buildWallGeometryWithCSG(
   wall: Wall,
-  wallOpenings: Opening[]
+  wallOpenings: Opening[],
+  widthSegments = 1
 ): THREE.BufferGeometry {
   const len = Math.max(0.05, wallLength(wall));
   // Leggero overlap agli estremi per giunzioni d'angolo pulite senza fessure
   const extendedLen = len + wall.thickness * 0.98;
-  const baseGeo = new THREE.BoxGeometry(extendedLen, wall.height, wall.thickness);
+  const segs = Math.max(1, Math.min(32, Math.round(widthSegments)));
+  const baseGeo = new THREE.BoxGeometry(extendedLen, wall.height, wall.thickness, segs, 1, 1);
   baseGeo.translate(0, wall.height / 2, 0);
 
   if (wallOpenings.length === 0) {

@@ -24,6 +24,7 @@ import type {
   Point2D,
   ProjectData,
   RenderSettings,
+  RoomFinish,
   Wall,
   WizardStep,
 } from '../types/project';
@@ -42,6 +43,7 @@ import {
   getOrderedLevelsWithElevation,
 } from '../utils/levels';
 import { DEFAULT_FLOOR_COLORS } from '../utils/proceduralTextures';
+import { FLOOR_TYPE_MAP, getDefaultRoomFinish } from '../utils/floorFinishes';
 import type { AutoRoomType } from '../utils/autoFurnish';
 
 const CHAIR_CATALOG_ITEM = (rawCatalog as FurnitureCatalogItem[]).find(
@@ -73,6 +75,10 @@ export const DEFAULT_RENDER_SETTINGS: RenderSettings = {
   levelViewMode3D: 'all',
   floorTexture: 'parquet',
   floorColor: DEFAULT_FLOOR_COLORS.parquet,
+  floorElementWidthCm: 15,
+  floorElementLengthCm: 120,
+  floorLayingPattern: 'sfalsata_33',
+  floorLayingRotation: 0,
   wallColor: '#f5f2eb',
   showGrid3D: false,
   showDemolishedWalls3D: false,
@@ -96,6 +102,7 @@ export function createEmptyProject(): ProjectData {
     walls: [],
     openings: [],
     furniture: [],
+    roomFinishes: {},
   };
   return {
     name: 'Nuovo Progetto',
@@ -107,12 +114,21 @@ export function createEmptyProject(): ProjectData {
     walls: [],
     openings: [],
     furniture: [],
+    roomFinishes: {},
     renderSettings: { ...DEFAULT_RENDER_SETTINGS },
   };
 }
 
 function cloneProject(p: ProjectData): ProjectData {
   const normalized = ensureProjectLevels(p);
+  const clonedFinishes = normalized.roomFinishes
+    ? Object.fromEntries(
+        Object.entries(normalized.roomFinishes).map(([k, v]) => [
+          k,
+          { ...v, anchor: v.anchor ? { ...v.anchor } : undefined },
+        ])
+      )
+    : {};
   return {
     ...normalized,
     levels: (normalized.levels ?? []).map(cloneFloorLevel),
@@ -129,6 +145,7 @@ function cloneProject(p: ProjectData): ProjectData {
     })),
     openings: normalized.openings.map((o) => ({ ...o })),
     furniture: normalized.furniture.map((f) => ({ ...f })),
+    roomFinishes: clonedFinishes,
     renderSettings: { ...normalized.renderSettings },
   };
 }
@@ -148,6 +165,10 @@ function loadFromStorage(): ProjectData {
       walls: Array.isArray(parsed.walls) ? parsed.walls : [],
       openings: Array.isArray(parsed.openings) ? parsed.openings : [],
       furniture: Array.isArray(parsed.furniture) ? parsed.furniture : [],
+      roomFinishes:
+        parsed.roomFinishes && typeof parsed.roomFinishes === 'object'
+          ? parsed.roomFinishes
+          : {},
       levels: Array.isArray(parsed.levels) && parsed.levels.length > 0 ? parsed.levels : undefined,
       activeLevelId: typeof parsed.activeLevelId === 'string' ? parsed.activeLevelId : undefined,
     };
@@ -162,6 +183,7 @@ function loadFromStorage(): ProjectData {
         walls: active.walls,
         openings: active.openings,
         furniture: active.furniture,
+        roomFinishes: active.roomFinishes ?? {},
       };
     }
     return normalized;
@@ -245,6 +267,7 @@ interface ProjectStore {
   toast: ToastMessage | null;
   showShortcutsModal: boolean;
   showCropModal: boolean;
+  selectedRoomId2D: string | null;
   selectedRoomId3D: string | null;
   /** Mostra la traccia semi-trasparente (Ghost / carta lucida) del piano adiacente nell'editor 2D */
   showGhostLevel: boolean;
@@ -266,6 +289,7 @@ interface ProjectStore {
   setSnapAngles: (v: boolean) => void;
   setShowShortcutsModal: (v: boolean) => void;
   setShowCropModal: (v: boolean) => void;
+  setSelectedRoomId2D: (roomId: string | null) => void;
   setSelectedRoomId3D: (roomId: string | null) => void;
   setShowGhostLevel: (v: boolean) => void;
   showToast: (text: string, type?: ToastMessage['type']) => void;
@@ -334,7 +358,20 @@ interface ProjectStore {
   deleteOpening: (id: string) => void;
   selectOpening: (id: string | null) => void;
 
-  // Step 2: Arredamento
+  // Step 2: Colori e Pavimenti per stanza
+  updateRoomFinish: (
+    roomId: string,
+    patch: Partial<RoomFinish>,
+    anchor?: Point2D,
+    recordHistory?: boolean
+  ) => void;
+  applyFinishToAllRooms: (
+    patch: Partial<Omit<RoomFinish, 'customName' | 'anchor'>>,
+    rooms: Array<{ id: string; anchor: Point2D }>
+  ) => void;
+  resetRoomFinish: (roomId: string) => void;
+
+  // Step 3: Arredamento
   addFurnitureFromCatalog: (item: FurnitureCatalogItem, x: number, y: number) => Furniture;
   addFurnitureBatch: (items: Furniture[], roomLabel?: string) => void;
   selectAllFurniture: () => void;
@@ -409,6 +446,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     toast: null,
     showShortcutsModal: false,
     showCropModal: false,
+    selectedRoomId2D: null,
     selectedRoomId3D: null,
     showGhostLevel: true,
 
@@ -424,7 +462,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           activeTool: nextTool,
           selectedWallId: step === 0 ? state.selectedWallId : null,
           selectedOpeningId: step === 1 ? state.selectedOpeningId : null,
-          selectedFurnitureIds: step === 2 ? state.selectedFurnitureIds : [],
+          selectedRoomId2D: step === 2 ? state.selectedRoomId2D : null,
+          selectedFurnitureIds: step === 3 ? state.selectedFurnitureIds : [],
         };
       });
     },
@@ -457,6 +496,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     setSnapAngles: (snapAngles) => set({ snapAngles }),
     setShowShortcutsModal: (showShortcutsModal) => set({ showShortcutsModal }),
     setShowCropModal: (showCropModal) => set({ showCropModal }),
+    setSelectedRoomId2D: (selectedRoomId2D) => set({ selectedRoomId2D }),
     setSelectedRoomId3D: (selectedRoomId3D) => set({ selectedRoomId3D }),
     setShowGhostLevel: (showGhostLevel) => set({ showGhostLevel }),
 
@@ -477,6 +517,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         walls: target.walls,
         openings: target.openings,
         furniture: target.furniture,
+        roomFinishes: target.roomFinishes ?? {},
       };
       persistToStorage(next);
       set({
@@ -484,6 +525,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         selectedWallId: null,
         selectedOpeningId: null,
         selectedFurnitureIds: [],
+        selectedRoomId2D: null,
         selectedRoomId3D: null,
         autoFurnishMode: null,
       });
@@ -525,6 +567,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         walls: copiedWalls,
         openings: [],
         furniture: [],
+        roomFinishes: {},
       };
 
       commit((p) => {
@@ -538,12 +581,14 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           walls: newLevel.walls,
           openings: [],
           furniture: [],
+          roomFinishes: {},
         };
       });
       set({
         selectedWallId: null,
         selectedOpeningId: null,
         selectedFurnitureIds: [],
+        selectedRoomId2D: null,
         selectedRoomId3D: null,
         showGhostLevel: true,
       });
@@ -628,12 +673,14 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           walls: fallback.walls,
           openings: fallback.openings,
           furniture: fallback.furniture,
+          roomFinishes: fallback.roomFinishes ?? {},
         };
       });
       set({
         selectedWallId: null,
         selectedOpeningId: null,
         selectedFurnitureIds: [],
+        selectedRoomId2D: null,
         selectedRoomId3D: null,
       });
       if (target) {
@@ -716,6 +763,10 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           walls: Array.isArray(parsed.walls) ? parsed.walls : [],
           openings: Array.isArray(parsed.openings) ? parsed.openings : [],
           furniture: Array.isArray(parsed.furniture) ? parsed.furniture : [],
+          roomFinishes:
+            parsed.roomFinishes && typeof parsed.roomFinishes === 'object'
+              ? parsed.roomFinishes
+              : {},
           levels: Array.isArray(parsed.levels) && parsed.levels.length > 0 ? parsed.levels : undefined,
           activeLevelId: typeof parsed.activeLevelId === 'string' ? parsed.activeLevelId : undefined,
         };
@@ -730,6 +781,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
               walls: active.walls,
               openings: active.openings,
               furniture: active.furniture,
+              roomFinishes: active.roomFinishes ?? {},
             }
           : normalized;
         commit(() => merged, true);
@@ -737,6 +789,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           selectedWallId: null,
           selectedOpeningId: null,
           selectedFurnitureIds: [],
+          selectedRoomId2D: null,
           selectedRoomId3D: null,
         });
         const lvlCount = merged.levels?.length ?? 1;
@@ -1024,6 +1077,22 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           x: Number((f.x + dxMeters).toFixed(4)),
           y: Number((f.y + dyMeters).toFixed(4)),
         })),
+        roomFinishes: p.roomFinishes
+          ? Object.fromEntries(
+              Object.entries(p.roomFinishes).map(([k, v]) => [
+                k,
+                v.anchor
+                  ? {
+                      ...v,
+                      anchor: {
+                        x: Number((v.anchor.x + dxMeters).toFixed(4)),
+                        y: Number((v.anchor.y + dyMeters).toFixed(4)),
+                      },
+                    }
+                  : v,
+              ])
+            )
+          : undefined,
       }));
     },
 
@@ -1123,6 +1192,22 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           x: f.x * scaleFactor,
           y: f.y * scaleFactor,
         })),
+        roomFinishes: p.roomFinishes
+          ? Object.fromEntries(
+              Object.entries(p.roomFinishes).map(([k, v]) => [
+                k,
+                v.anchor
+                  ? {
+                      ...v,
+                      anchor: {
+                        x: v.anchor.x * scaleFactor,
+                        y: v.anchor.y * scaleFactor,
+                      },
+                    }
+                  : v,
+              ])
+            )
+          : undefined,
       }));
 
       set({ activeTool: 'wall' });
@@ -1355,7 +1440,83 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     selectOpening: (selectedOpeningId) =>
       set({ selectedOpeningId, selectedWallId: null, selectedFurnitureIds: [] }),
 
-    // --- STEP 2 ---
+    // --- STEP 2: Colori e Pavimenti per stanza ---
+    updateRoomFinish: (roomId, patch, anchor, recordHistory = true) => {
+      commit((p) => {
+        const currentMap = p.roomFinishes ?? {};
+        const base = currentMap[roomId] ?? getDefaultRoomFinish(p.renderSettings);
+        const nextTexture = patch.floorTexture ?? base.floorTexture;
+        const meta = FLOOR_TYPE_MAP[nextTexture] ?? FLOOR_TYPE_MAP.parquet;
+        const nextEntry: RoomFinish = {
+          ...base,
+          ...patch,
+          floorTexture: nextTexture,
+          floorColor: patch.floorColor ?? base.floorColor ?? meta.defaultColor,
+          elementWidthCm: Math.max(5, patch.elementWidthCm ?? base.elementWidthCm ?? meta.defaultWidthCm),
+          elementLengthCm: Math.max(5, patch.elementLengthCm ?? base.elementLengthCm ?? meta.defaultLengthCm),
+          layingPattern: patch.layingPattern ?? base.layingPattern ?? meta.defaultPattern,
+          layingRotation: patch.layingRotation ?? base.layingRotation ?? 0,
+          wallColor: patch.wallColor ?? base.wallColor ?? p.renderSettings.wallColor,
+          anchor: anchor ?? base.anchor,
+        };
+        return {
+          ...p,
+          roomFinishes: {
+            ...currentMap,
+            [roomId]: nextEntry,
+          },
+        };
+      }, recordHistory);
+    },
+
+    applyFinishToAllRooms: (patch, rooms) => {
+      commit((p) => {
+        const currentMap = { ...(p.roomFinishes ?? {}) };
+        const defaults = getDefaultRoomFinish(p.renderSettings);
+        const nextRenderSettings = {
+          ...p.renderSettings,
+          ...(patch.floorTexture !== undefined ? { floorTexture: patch.floorTexture } : {}),
+          ...(patch.floorColor !== undefined ? { floorColor: patch.floorColor } : {}),
+          ...(patch.elementWidthCm !== undefined ? { floorElementWidthCm: patch.elementWidthCm } : {}),
+          ...(patch.elementLengthCm !== undefined ? { floorElementLengthCm: patch.elementLengthCm } : {}),
+          ...(patch.layingPattern !== undefined ? { floorLayingPattern: patch.layingPattern } : {}),
+          ...(patch.layingRotation !== undefined ? { floorLayingRotation: patch.layingRotation } : {}),
+          ...(patch.wallColor !== undefined ? { wallColor: patch.wallColor } : {}),
+        };
+        for (const r of rooms) {
+          const prev = currentMap[r.id] ?? defaults;
+          currentMap[r.id] = {
+            ...prev,
+            ...patch,
+            anchor: r.anchor,
+          };
+        }
+        return {
+          ...p,
+          roomFinishes: currentMap,
+          renderSettings: nextRenderSettings,
+        };
+      }, true);
+      get().showToast(
+        rooms.length > 0
+          ? `Finitura applicata a tutte le ${rooms.length} stanze!`
+          : 'Finitura predefinita aggiornata!',
+        'success'
+      );
+    },
+
+    resetRoomFinish: (roomId) => {
+      commit((p) => {
+        const currentMap = { ...(p.roomFinishes ?? {}) };
+        delete currentMap[roomId];
+        return {
+          ...p,
+          roomFinishes: currentMap,
+        };
+      }, true);
+    },
+
+    // --- STEP 3: Arredamento ---
     addFurnitureFromCatalog: (item, x, y) => {
       const furn: Furniture = {
         id: generateId('furn'),
@@ -1618,9 +1779,14 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       }),
 
     clearSelection: () =>
-      set({ selectedWallId: null, selectedOpeningId: null, selectedFurnitureIds: [] }),
+      set({
+        selectedWallId: null,
+        selectedOpeningId: null,
+        selectedFurnitureIds: [],
+        selectedRoomId2D: null,
+      }),
 
-    // --- STEP 3 ---
+    // --- STEP 4: Impostazioni 3D ---
     updateRenderSettings: (patch) => {
       commit(
         (p) => ({

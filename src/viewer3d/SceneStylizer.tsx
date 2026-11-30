@@ -96,16 +96,20 @@ function createStylizedMaterial(
     return new THREE.MeshToonMaterial({
       color: baseColor,
       map,
+      vertexColors: Boolean(std.vertexColors),
       gradientMap: getToonGradientMap(),
     });
   }
 
   // Modalità 'sketch' (Schizzo Architettonico stile SketchUp / acquerello tecnico):
   // colori pastello morbidi fusi al 36% con carta calda e finitura opaca pulita
-  const pastel = baseColor.clone().lerp(WARM_PAPER_COLOR, map ? 0.28 : 0.38);
+  const pastel = std.vertexColors
+    ? new THREE.Color('#ffffff')
+    : baseColor.clone().lerp(WARM_PAPER_COLOR, map ? 0.28 : 0.38);
   return new THREE.MeshStandardMaterial({
     color: pastel,
     map,
+    vertexColors: Boolean(std.vertexColors),
     roughness: 0.96,
     metalness: 0,
     envMapIntensity: 0.25,

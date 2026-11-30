@@ -23,6 +23,7 @@ import {
   Image as ImageIcon,
   Layers,
   Move,
+  Palette,
   RotateCcw,
   RotateCw,
   Ruler,
@@ -38,10 +39,10 @@ import type {
   CameraMode3D,
   DoorStyle,
   DoorSwing,
-  FloorTextureType,
   FurnitureCatalogItem,
   FurnitureMaterial,
   OpeningType,
+  WizardStep,
 } from '../types/project';
 import { OPENING_PRESETS } from '../types/project';
 import { cmToMeters, formatMeters, metersToCm } from '../utils/scale';
@@ -51,6 +52,7 @@ import {
   wallLength,
 } from '../utils/geometry';
 import { FurnitureCatalogPanel } from './FurnitureCatalogPanel';
+import { RoomFinishesPanel } from './RoomFinishesPanel';
 import { CmNumberInput } from './CmNumberInput';
 import {
   AUTO_ROOM_OPTIONS,
@@ -58,8 +60,8 @@ import {
   generateAutoFurnishLayout,
   type AutoRoomType,
 } from '../utils/autoFurnish';
-import { DEFAULT_FLOOR_COLORS } from '../utils/proceduralTextures';
 import { detectRooms } from '../utils/rooms';
+import { getRoomDisplayName } from '../utils/floorFinishes';
 
 interface RightPropertiesPanelProps {
   onTriggerUploadFloorplan: () => void;
@@ -69,51 +71,6 @@ interface RightPropertiesPanelProps {
   onOpenAiPhotoModal: () => void;
   onOpenPathTracerModal: () => void;
 }
-
-const FLOOR_COLOR_PRESETS: Record<FloorTextureType, { name: string; hex: string }[]> = {
-  parquet: [
-    { name: 'Rovere miele', hex: '#b28150' },
-    { name: 'Rovere chiaro', hex: '#cfa97e' },
-    { name: 'Rovere sbiancato', hex: '#dfd0bc' },
-    { name: 'Teak caldo', hex: '#9c5d36' },
-    { name: 'Noce scuro', hex: '#6b4730' },
-    { name: 'Wengé', hex: '#433126' },
-  ],
-  piastrelle: [
-    { name: 'Grès sabbia', hex: '#d9cfc1' },
-    { name: 'Bianco marmo', hex: '#f0eee9' },
-    { name: 'Terracotta', hex: '#b86f52' },
-    { name: 'Grigio pietra', hex: '#9da3a8' },
-    { name: 'Antracite', hex: '#4b525a' },
-    { name: 'Salvia', hex: '#a7b8a8' },
-    { name: 'Blu ceramica', hex: '#8ca6bc' },
-  ],
-  cemento: [
-    { name: 'Cemento naturale', hex: '#b2b6bc' },
-    { name: 'Grigio chiaro', hex: '#d2d5d9' },
-    { name: 'Tortora', hex: '#b8afa4' },
-    { name: 'Antracite', hex: '#565c63' },
-    { name: 'Bianco resina', hex: '#e6e7e9' },
-    { name: 'Sabbia', hex: '#cfc5b4' },
-  ],
-  prato: [
-    { name: 'Prato inglese', hex: '#5b9446' },
-    { name: 'Verde bosco', hex: '#3f7638' },
-    { name: 'Prato luminoso', hex: '#73ab52' },
-    { name: 'Verde oliva', hex: '#6c8749' },
-    { name: 'Erba estiva', hex: '#88a155' },
-    { name: 'Ghiaia giardino', hex: '#c8c3b8' },
-  ],
-};
-
-const WALL_COLOR_PRESETS = [
-  { name: 'Bianco caldo', hex: '#f5f2eb' },
-  { name: 'Bianco puro', hex: '#ffffff' },
-  { name: 'Sabbia', hex: '#e8dfd1' },
-  { name: 'Grigio perla', hex: '#e2e6ea' },
-  { name: 'Salvia', hex: '#dce5dc' },
-  { name: 'Azzurro polvere', hex: '#dce6ee' },
-];
 
 const FURNITURE_COLOR_PRESETS = [
   '#5b6e82',
@@ -220,9 +177,6 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
     copySelectedFurniture,
     deleteSelectedFurniture,
     setCameraMode,
-    setFloorTexture,
-    setFloorColor,
-    setWallColor,
     setTimeOfDay,
     updateRenderSettings,
     setLevelViewMode3D,
@@ -318,13 +272,14 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
           <span>
             {step === 0 && 'Piantina e Muri'}
             {step === 1 && 'Finestre e Aperture'}
-            {step === 2 && 'Arredamento'}
-            {step === 3 && 'Rendering 3D'}
-            {step === 4 && 'Impianti e Vernice'}
+            {step === 2 && 'Colori e Pavimenti'}
+            {step === 3 && 'Arredamento'}
+            {step === 4 && 'Rendering 3D'}
+            {step === 5 && 'Impianti e Vernice'}
           </span>
         </div>
         <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">
-          Step {step}/4
+          Step {step}/5
         </span>
       </div>
 
@@ -1332,8 +1287,11 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
           </>
         )}
 
-        {/* ================= STEP 2 ================= */}
-        {step === 2 && (
+        {/* ================= STEP 2: Colori e Pavimenti ================= */}
+        {step === 2 && <RoomFinishesPanel />}
+
+        {/* ================= STEP 3: Arredamento ================= */}
+        {step === 3 && (
           <>
             {/* Auto-arredamento opzionale per tipo di stanza */}
             <section className="space-y-2 p-3 rounded-xl bg-violet-50/70 dark:bg-violet-950/30 border border-violet-200 dark:border-violet-800/70">
@@ -1803,8 +1761,8 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
           </>
         )}
 
-        {/* ================= STEP 3 ================= */}
-        {step === 3 && (
+        {/* ================= STEP 4: Rendering 3D ================= */}
+        {step === 4 && (
           <>
             {/* Scelta modalità livelli 3D (visibile solo in progetti multi-piano) */}
             {(project.levels?.length ?? 1) > 1 && (
@@ -1886,6 +1844,11 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
                   <div className="grid grid-cols-2 gap-1.5">
                     {detectedRooms.map((rm) => {
                       const active = selectedRoomId3D === rm.id;
+                      const label = getRoomDisplayName(
+                        rm,
+                        project.roomFinishes,
+                        project.renderSettings
+                      );
                       return (
                         <button
                           key={rm.id}
@@ -1897,7 +1860,7 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
                               : 'border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
                           }`}
                         >
-                          <div className="text-[11px] font-semibold truncate">{rm.name}</div>
+                          <div className="text-[11px] font-semibold truncate">{label}</div>
                           <div
                             className={`text-[10px] font-mono ${
                               active ? 'text-blue-100' : 'text-slate-400'
@@ -2096,128 +2059,16 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
               )}
             </section>
 
-            {/* Finiture: Pavimento (Texture + Colore) e Colore pareti */}
-            <section className="space-y-3 pb-4 border-b border-slate-200 dark:border-slate-800">
-              <h3 className="font-semibold text-slate-800 dark:text-slate-100">
-                Finiture e materiali
-              </h3>
-
-              {/* Blocco Pavimento */}
-              <div className="p-2.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/70 space-y-2.5">
-                <div className="space-y-1.5">
-                  <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                    Texture pavimento
-                  </span>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {(
-                      [
-                        { id: 'parquet', label: 'Parquet', swatch: '#b28150' },
-                        { id: 'piastrelle', label: 'Piastrelle', swatch: '#d9cfc1' },
-                        { id: 'cemento', label: 'Cemento', swatch: '#b2b6bc' },
-                        { id: 'prato', label: 'Prato', swatch: '#5b9446' },
-                      ] as { id: FloorTextureType; label: string; swatch: string }[]
-                    ).map((tex) => (
-                      <button
-                        key={tex.id}
-                        type="button"
-                        onClick={() => setFloorTexture(tex.id)}
-                        className={`p-2 rounded-xl border text-center transition-all cursor-pointer ${
-                          project.renderSettings.floorTexture === tex.id
-                            ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/40 font-semibold text-blue-700 dark:text-blue-300'
-                            : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
-                        }`}
-                      >
-                        <div
-                          className="w-full h-5 rounded-md mb-1 border border-black/10"
-                          style={{
-                            backgroundColor:
-                              project.renderSettings.floorTexture === tex.id
-                                ? project.renderSettings.floorColor || tex.swatch
-                                : tex.swatch,
-                          }}
-                        />
-                        <span className="text-[10px]">{tex.label}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Colore pavimento (dedicato a piastrelle / parquet / cemento / prato) */}
-                {(() => {
-                  const activeTex = project.renderSettings.floorTexture;
-                  const activeFloorColor =
-                    project.renderSettings.floorColor || DEFAULT_FLOOR_COLORS[activeTex];
-                  const presets = FLOOR_COLOR_PRESETS[activeTex];
-                  const colorLabel =
-                    activeTex === 'piastrelle'
-                      ? 'Colore piastrelle (pavimento)'
-                      : activeTex === 'parquet'
-                        ? 'Colore parquet (pavimento)'
-                        : activeTex === 'prato'
-                          ? 'Tonalità prato / giardino'
-                          : 'Colore cemento (pavimento)';
-                  return (
-                    <div className="space-y-1.5 pt-1 border-t border-slate-200/70 dark:border-slate-700/60">
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {colorLabel}
-                      </span>
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <input
-                          type="color"
-                          value={activeFloorColor}
-                          onChange={(e) => setFloorColor(e.target.value)}
-                          className="w-7 h-7 rounded cursor-pointer border-0 bg-transparent"
-                          title="Colore pavimento personalizzato"
-                        />
-                        {presets.map((c) => (
-                          <button
-                            key={c.hex}
-                            type="button"
-                            title={c.name}
-                            onClick={() => setFloorColor(c.hex)}
-                            style={{ backgroundColor: c.hex }}
-                            className={`w-6 h-6 rounded-md border cursor-pointer ${
-                              activeFloorColor.toLowerCase() === c.hex.toLowerCase()
-                                ? 'ring-2 ring-blue-500 border-blue-500'
-                                : 'border-slate-300 dark:border-slate-600'
-                            }`}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })()}
-              </div>
-
-              {/* Blocco Pareti */}
-              <div className="p-2.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/70 space-y-1.5">
-                <span className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                  Colore pareti (muri)
-                </span>
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <input
-                    type="color"
-                    value={project.renderSettings.wallColor}
-                    onChange={(e) => setWallColor(e.target.value)}
-                    className="w-7 h-7 rounded cursor-pointer border-0 bg-transparent"
-                    title="Colore pareti personalizzato"
-                  />
-                  {WALL_COLOR_PRESETS.map((c) => (
-                    <button
-                      key={c.hex}
-                      type="button"
-                      title={c.name}
-                      onClick={() => setWallColor(c.hex)}
-                      style={{ backgroundColor: c.hex }}
-                      className={`w-6 h-6 rounded-md border cursor-pointer ${
-                        project.renderSettings.wallColor.toLowerCase() === c.hex.toLowerCase()
-                          ? 'ring-2 ring-blue-500 border-blue-500'
-                          : 'border-slate-300 dark:border-slate-600'
-                      }`}
-                    />
-                  ))}
-                </div>
-              </div>
+            {/* Opzioni visualizzazione 3D + collegamento rapido a Colori e Pavimenti */}
+            <section className="space-y-2.5 pb-4 border-b border-slate-200 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setStep(2)}
+                className="w-full py-2 px-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 hover:bg-blue-50 dark:hover:bg-blue-950/40 border border-slate-200 dark:border-slate-700 hover:border-blue-400 text-[11px] font-semibold text-slate-700 dark:text-slate-200 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <Palette className="w-3.5 h-3.5 text-blue-600" />
+                Modifica colori muri e pavimenti (Step 2)
+              </button>
 
               <label className="flex items-center justify-between pt-1 cursor-pointer">
                 <span className="text-[11px] text-slate-600 dark:text-slate-300">
@@ -2304,24 +2155,25 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
         {step > 0 && (
           <button
             type="button"
-            onClick={() => setStep((step - 1) as 0 | 1 | 2 | 3)}
+            onClick={() => setStep((step - 1) as WizardStep)}
             className="py-2 px-3 rounded-xl border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             Indietro
           </button>
         )}
-        {step < 4 && (
+        {step < 5 && (
           <button
             type="button"
-            onClick={() => setStep((step + 1) as 1 | 2 | 3 | 4)}
+            onClick={() => setStep((step + 1) as WizardStep)}
             className="flex-1 py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
             <span>
               {step === 0 && 'Passa alle Aperture'}
-              {step === 1 && 'Passa all’Arredamento'}
-              {step === 2 && 'Apri Rendering 3D'}
-              {step === 3 && 'Impianti & Vernice'}
+              {step === 1 && 'Colori e Pavimenti'}
+              {step === 2 && 'Passa all’Arredamento'}
+              {step === 3 && 'Apri Rendering 3D'}
+              {step === 4 && 'Impianti & Vernice'}
             </span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
