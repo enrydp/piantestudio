@@ -182,7 +182,7 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
     setLevelViewMode3D,
     selectedRoomId3D,
     setSelectedRoomId3D,
-    exportProjectJson,
+    setShowSaveProjectModal,
     showToast,
   } = useProjectStore();
 
@@ -243,16 +243,7 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
   };
 
   const handleExportProjectJson = () => {
-    const data = exportProjectJson();
-    const blob = new Blob([data], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    const safeName = (project.name || 'progetto').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    a.href = url;
-    a.download = `${safeName}.piantestudio.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('Progetto salvato in JSON!', 'success');
+    setShowSaveProjectModal(true);
   };
 
   const formatHour = (h: number) => {

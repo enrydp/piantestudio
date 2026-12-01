@@ -28,6 +28,7 @@ import { getAllLevelsBounds, getOrderedLevelsWithElevation } from '../utils/leve
 import { clipWallsAndOpeningsForRoom, detectRooms, type DetectedRoom } from '../utils/rooms';
 import { getRoomDisplayName, resolveRoomFinish } from '../utils/floorFinishes';
 import { captureHighResPng, exportSceneToGlb } from '../utils/export3d';
+import { buildProjectFileName } from '../utils/projectFile';
 import { RoomMesh3D, type StairCutout2D } from './RoomMesh3D';
 import { FurnitureMesh3D } from './FurnitureMesh3D';
 import { SceneStylizer, stripStylizedOutlinesForExport } from './SceneStylizer';
@@ -955,32 +956,28 @@ export const Scene3D = forwardRef<Scene3DHandle, Scene3DProps>(({ paused = false
     exportPng: () => {
       const ctx = threeCtxRef.current;
       if (!ctx) return;
-      const safeName = (project.name || 'piantestudio').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-      const roomSuffix = activeRoom
-        ? `-${activeRoom.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
-        : '';
+      const suffix = activeRoom ? `${activeRoom.name}-render-3d` : 'render-3d';
+      const fileName = buildProjectFileName(project.name || 'piantestudio', 'png', suffix);
       captureHighResPng(
         ctx.gl,
         ctx.scene,
         ctx.camera,
-        `${safeName}${roomSuffix}-render-3d.png`,
+        fileName,
         ctx.renderWithPostFx
       );
-      showToast('Immagine PNG ad alta risoluzione salvata!', 'success');
+      showToast(`Immagine PNG salvata: ${fileName}`, 'success');
     },
     exportGlb: async () => {
       if (!exportGroupRef.current) return;
-      const safeName = (project.name || 'piantestudio').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-      const roomSuffix = activeRoom
-        ? `-${activeRoom.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
-        : '';
+      const suffix = activeRoom ? `${activeRoom.name}-modello-3d` : 'modello-3d';
+      const fileName = buildProjectFileName(project.name || 'piantestudio', 'glb', suffix);
       const restore = stripStylizedOutlinesForExport(exportGroupRef.current);
       try {
-        await exportSceneToGlb(exportGroupRef.current, `${safeName}${roomSuffix}-modello-3d.glb`);
+        await exportSceneToGlb(exportGroupRef.current, fileName);
       } finally {
         restore();
       }
-      showToast('Modello 3D (.glb) esportato con successo!', 'success');
+      showToast(`Modello 3D esportato: ${fileName}`, 'success');
     },
     captureDataUrl: () => {
       const ctx = threeCtxRef.current;

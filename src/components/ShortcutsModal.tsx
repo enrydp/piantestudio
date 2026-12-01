@@ -9,6 +9,7 @@ const SHORTCUTS: { group: string; items: { keys: string; desc: string }[] }[] = 
   {
     group: 'Generali',
     items: [
+      { keys: 'Ctrl + S', desc: 'Salva progetto (.json con nome, data e ora)' },
       { keys: 'Ctrl + Z', desc: 'Annulla ultima azione' },
       { keys: 'Ctrl + Y / Ctrl + Shift + Z', desc: 'Ripeti azione' },
       { keys: 'Canc / Backspace', desc: 'Elimina elemento selezionato' },

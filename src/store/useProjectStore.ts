@@ -90,7 +90,7 @@ export const DEFAULT_RENDER_SETTINGS: RenderSettings = {
   enableFilmGrain: true,
 };
 
-export function createEmptyProject(): ProjectData {
+export function createEmptyProject(name = 'Nuovo Progetto'): ProjectData {
   const groundLevel: FloorLevel = {
     id: 'level_0',
     name: 'Piano Terra',
@@ -105,7 +105,7 @@ export function createEmptyProject(): ProjectData {
     roomFinishes: {},
   };
   return {
-    name: 'Nuovo Progetto',
+    name: name.trim() || 'Nuovo Progetto',
     version: '2.0',
     levels: [groundLevel],
     activeLevelId: groundLevel.id,
@@ -267,6 +267,8 @@ interface ProjectStore {
   toast: ToastMessage | null;
   showShortcutsModal: boolean;
   showCropModal: boolean;
+  showSaveProjectModal: boolean;
+  showNewProjectModal: boolean;
   selectedRoomId2D: string | null;
   selectedRoomId3D: string | null;
   /** Mostra la traccia semi-trasparente (Ghost / carta lucida) del piano adiacente nell'editor 2D */
@@ -289,6 +291,8 @@ interface ProjectStore {
   setSnapAngles: (v: boolean) => void;
   setShowShortcutsModal: (v: boolean) => void;
   setShowCropModal: (v: boolean) => void;
+  setShowSaveProjectModal: (v: boolean) => void;
+  setShowNewProjectModal: (v: boolean) => void;
   setSelectedRoomId2D: (roomId: string | null) => void;
   setSelectedRoomId3D: (roomId: string | null) => void;
   setShowGhostLevel: (v: boolean) => void;
@@ -309,7 +313,7 @@ interface ProjectStore {
   redo: () => void;
   canUndo: () => boolean;
   canRedo: () => boolean;
-  resetProject: () => void;
+  resetProject: (name?: string) => void;
   importProjectJson: (jsonText: string) => boolean;
   exportProjectJson: () => string;
 
@@ -446,6 +450,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     toast: null,
     showShortcutsModal: false,
     showCropModal: false,
+    showSaveProjectModal: false,
+    showNewProjectModal: false,
     selectedRoomId2D: null,
     selectedRoomId3D: null,
     showGhostLevel: true,
@@ -496,6 +502,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     setSnapAngles: (snapAngles) => set({ snapAngles }),
     setShowShortcutsModal: (showShortcutsModal) => set({ showShortcutsModal }),
     setShowCropModal: (showCropModal) => set({ showCropModal }),
+    setShowSaveProjectModal: (showSaveProjectModal) => set({ showSaveProjectModal }),
+    setShowNewProjectModal: (showNewProjectModal) => set({ showNewProjectModal }),
     setSelectedRoomId2D: (selectedRoomId2D) => set({ selectedRoomId2D }),
     setSelectedRoomId3D: (selectedRoomId3D) => set({ selectedRoomId3D }),
     setShowGhostLevel: (showGhostLevel) => set({ showGhostLevel }),
@@ -734,8 +742,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     canUndo: () => get().past.length > 0,
     canRedo: () => get().future.length > 0,
 
-    resetProject: () => {
-      const empty = createEmptyProject();
+    resetProject: (name) => {
+      const empty = createEmptyProject(name);
       commit(() => empty, true);
       set({
         step: 0,
@@ -743,8 +751,10 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         selectedWallId: null,
         selectedOpeningId: null,
         selectedFurnitureIds: [],
+        selectedRoomId2D: null,
+        selectedRoomId3D: null,
       });
-      get().showToast('Nuovo progetto inizializzato', 'info');
+      get().showToast(`Nuovo progetto "${empty.name}" inizializzato`, 'info');
     },
 
     exportProjectJson: () => JSON.stringify(get().project, null, 2),

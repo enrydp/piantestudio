@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { useProjectStore } from '../store/useProjectStore';
+import { buildProjectFileName } from '../utils/projectFile';
 
 const GEMINI_KEY_STORAGE = 'piantestudio_gemini_api_key_v1';
 
@@ -352,14 +353,15 @@ export const AiPhotoRenderModal: React.FC<AiPhotoRenderModalProps> = ({
     }
 
     // 2. Scarica il rendering 3D
-    downloadDataUrl(sourceRenderDataUrl, 'piantestudio-3d.png');
+    const renderFileName = buildProjectFileName(project.name || 'piantestudio', 'png', '3d');
+    downloadDataUrl(sourceRenderDataUrl, renderFileName);
 
     // 3. Apri Gemini Web in una nuova scheda (rimane sincrono nel click -> nessun blocco popup)
     window.open('https://gemini.google.com/app', '_blank', 'noopener,noreferrer');
 
     showToast(
       copiedOk
-        ? 'Prompt copiato e 3D scaricato! Su Gemini allega "piantestudio-3d.png" e premi Ctrl+V.'
+        ? `Prompt copiato e 3D scaricato! Su Gemini allega "${renderFileName}" e premi Ctrl+V.`
         : '3D scaricato! Copia il prompt dal box qui sotto e incollalo su Gemini.',
       copiedOk ? 'success' : 'warning'
     );
@@ -407,7 +409,12 @@ export const AiPhotoRenderModal: React.FC<AiPhotoRenderModalProps> = ({
                 <span>1. Rendering 3D di partenza</span>
                 <button
                   type="button"
-                  onClick={() => downloadDataUrl(sourceRenderDataUrl, 'piantestudio-3d.png')}
+                  onClick={() =>
+                    downloadDataUrl(
+                      sourceRenderDataUrl,
+                      buildProjectFileName(project.name || 'piantestudio', 'png', '3d')
+                    )
+                  }
                   className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer"
                 >
                   <Download className="w-3 h-3" />
@@ -429,7 +436,12 @@ export const AiPhotoRenderModal: React.FC<AiPhotoRenderModalProps> = ({
                 {generatedImageUrl && (
                   <button
                     type="button"
-                    onClick={() => downloadDataUrl(generatedImageUrl, 'piantestudio-foto-ai.png')}
+                    onClick={() =>
+                      downloadDataUrl(
+                        generatedImageUrl,
+                        buildProjectFileName(project.name || 'piantestudio', 'png', 'foto-ai')
+                      )
+                    }
                     className="text-[11px] text-emerald-600 dark:text-emerald-400 hover:underline flex items-center gap-1 cursor-pointer"
                   >
                     <Download className="w-3 h-3" />

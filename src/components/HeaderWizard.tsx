@@ -9,13 +9,14 @@ import {
   Calculator,
   Compass,
   DoorOpen,
-  Download,
   FilePlus2,
   HelpCircle,
   Home,
   Moon,
   Palette,
+  Pencil,
   Redo2,
+  Save,
   Sofa,
   Sun,
   Undo2,
@@ -76,27 +77,13 @@ export const HeaderWizard: React.FC = () => {
     redo,
     theme,
     toggleTheme,
-    exportProjectJson,
     importProjectJson,
-    resetProject,
+    setShowSaveProjectModal,
+    setShowNewProjectModal,
     setShowShortcutsModal,
-    showToast,
   } = useProjectStore();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  const handleExportJson = () => {
-    const data = exportProjectJson();
-    const blob = new Blob([data], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    const safeName = (project.name || 'progetto').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    a.href = url;
-    a.download = `${safeName}.piantestudio.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('Progetto salvato in formato JSON', 'success');
-  };
 
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -116,18 +103,25 @@ export const HeaderWizard: React.FC = () => {
         <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center shadow-sm shrink-0">
           <Home className="w-4 h-4" />
         </div>
-        <div className="hidden sm:flex flex-col min-w-0">
+        <div className="flex flex-col min-w-0">
           <span className="text-xs font-bold tracking-tight text-slate-900 dark:text-slate-100 leading-none">
             PianteStudio
           </span>
-          <input
-            type="text"
-            value={project.name}
-            onChange={(e) => setProjectName(e.target.value)}
-            aria-label="Nome progetto"
-            className="text-[11px] text-slate-500 dark:text-slate-400 bg-transparent border-0 focus:outline-none focus:text-slate-900 dark:focus:text-white truncate max-w-[135px] mt-0.5"
-            title="Clicca per rinominare il progetto"
-          />
+          <label
+            className="group/name flex items-center gap-1 mt-0.5 px-1.5 py-0.5 -ml-1.5 rounded-md border border-transparent hover:border-slate-200 dark:hover:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800/70 focus-within:border-blue-500 focus-within:bg-white dark:focus-within:bg-slate-950 transition-colors cursor-text max-w-[165px]"
+            title="Clicca per scegliere o modificare il nome del progetto"
+          >
+            <input
+              type="text"
+              value={project.name}
+              onChange={(e) => setProjectName(e.target.value)}
+              placeholder="Nome progetto..."
+              maxLength={80}
+              aria-label="Nome progetto"
+              className="text-[11px] font-medium text-slate-700 dark:text-slate-200 placeholder:text-slate-400 bg-transparent border-0 focus:outline-none truncate w-full min-w-[75px]"
+            />
+            <Pencil className="w-2.5 h-2.5 text-slate-400 group-hover/name:text-blue-500 shrink-0" />
+          </label>
         </div>
       </div>
 
@@ -224,24 +218,17 @@ export const HeaderWizard: React.FC = () => {
 
         <button
           type="button"
-          onClick={handleExportJson}
-          title="Salva / Esporta progetto JSON"
-          aria-label="Salva JSON"
+          onClick={() => setShowSaveProjectModal(true)}
+          title="Salva progetto JSON con nome, data e ora (Ctrl+S)"
+          aria-label="Salva progetto"
           className="p-1.5 rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
         >
-          <Download className="w-4 h-4" />
+          <Save className="w-4 h-4" />
         </button>
 
         <button
           type="button"
-          onClick={() => {
-            if (
-              project.walls.length === 0 ||
-              window.confirm('Vuoi creare un nuovo progetto vuoto? Le modifiche correnti possono essere annullate con Ctrl+Z.')
-            ) {
-              resetProject();
-            }
-          }}
+          onClick={() => setShowNewProjectModal(true)}
           title="Nuovo progetto"
           aria-label="Nuovo progetto"
           className="p-1.5 rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"

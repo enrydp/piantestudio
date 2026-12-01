@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import rawCatalog from '../data/furnitureCatalog.json';
 import { useProjectStore } from '../store/useProjectStore';
+import { buildProjectFileName, downloadTextFile } from '../utils/projectFile';
 import type { FurnitureCatalogItem, Point2D } from '../types/project';
 import { detectRooms } from '../utils/rooms';
 import {
@@ -170,15 +171,13 @@ export const MepEstimatorView: React.FC<MepEstimatorViewProps> = ({
 
   const handleExportCsv = () => {
     const csv = buildMepCsv(estimate, project.name || 'PianteStudio', buildingSummary);
-    const blob = new Blob(['\ufeff' + csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    const safeName = (project.name || 'progetto').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    a.href = url;
-    a.download = `${safeName}-computo-impianti-vernice.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast('Computo esportato in CSV (compatibile Excel)!', 'success');
+    const fileName = buildProjectFileName(
+      project.name || 'progetto',
+      'csv',
+      'computo-impianti-vernice'
+    );
+    downloadTextFile('\ufeff' + csv, fileName, 'text/csv;charset=utf-8;');
+    showToast(`Computo esportato: ${fileName}`, 'success');
   };
 
   const handlePrintReport = () => {

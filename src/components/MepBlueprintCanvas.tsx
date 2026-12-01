@@ -28,6 +28,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import rawCatalog from '../data/furnitureCatalog.json';
+import { buildProjectFileName, downloadTextFile } from '../utils/projectFile';
 import type {
   Furniture,
   FurnitureCatalogItem,
@@ -283,14 +284,8 @@ export const MepBlueprintCanvas: React.FC<MepBlueprintCanvasProps> = ({
     if (!svgRef.current) return;
     const serializer = new XMLSerializer();
     const source = serializer.serializeToString(svgRef.current);
-    const blob = new Blob([source], { type: 'image/svg+xml;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    const safeName = (project.name || 'progetto').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-    a.href = url;
-    a.download = `${safeName}-schema-impianti.svg`;
-    a.click();
-    URL.revokeObjectURL(url);
+    const fileName = buildProjectFileName(project.name || 'progetto', 'svg', 'schema-impianti');
+    downloadTextFile(source, fileName, 'image/svg+xml;charset=utf-8');
   };
 
   const placeHint: Record<Exclude<BlueprintPlaceAction, null>, string> = {

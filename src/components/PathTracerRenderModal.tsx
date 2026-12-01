@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import { useProjectStore } from '../store/useProjectStore';
+import { buildProjectFileName } from '../utils/projectFile';
 import { getWallsBounds } from '../utils/geometry';
 import { detectRooms } from '../utils/rooms';
 import {
@@ -1362,12 +1363,16 @@ export const PathTracerRenderModal: React.FC<PathTracerRenderModalProps> = ({
   const handleDownloadPng = () => {
     const dataUrl = captureCurrentFrameDataUrl();
     if (!dataUrl) return;
+    const fileName = buildProjectFileName(
+      project.name || 'piantestudio',
+      'png',
+      'render-fotografico-hd'
+    );
     const a = document.createElement('a');
-    const safeName = (project.name || 'piantestudio').toLowerCase().replace(/[^a-z0-9]+/g, '-');
     a.href = dataUrl;
-    a.download = `${safeName}-render-fotografico-hd.png`;
+    a.download = fileName;
     a.click();
-    showToast('Render Fotografico HD salvato in PNG!', 'success');
+    showToast(`Render Fotografico HD salvato: ${fileName}`, 'success');
   };
 
   const handleSendToAi = () => {

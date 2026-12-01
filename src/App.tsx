@@ -14,6 +14,8 @@ import { LeftToolbar } from './components/LeftToolbar';
 import { RightPropertiesPanel } from './components/RightPropertiesPanel';
 import { Toast } from './components/Toast';
 import { ShortcutsModal } from './components/ShortcutsModal';
+import { SaveProjectModal } from './components/SaveProjectModal';
+import { NewProjectModal } from './components/NewProjectModal';
 import { FloorplanCropModal } from './components/FloorplanCropModal';
 import { AiPhotoRenderModal } from './components/AiPhotoRenderModal';
 import { PathTracerRenderModal } from './components/PathTracerRenderModal';
@@ -42,6 +44,7 @@ export const App: React.FC = () => {
     clearSelection,
     showShortcutsModal,
     setShowShortcutsModal,
+    setShowSaveProjectModal,
     showCropModal,
     setShowCropModal,
     project,
@@ -69,9 +72,23 @@ export const App: React.FC = () => {
     }
   }, [theme]);
 
+  // Sincronizza titolo scheda browser con nome progetto
+  useEffect(() => {
+    const title = project.name.trim() || 'Nuovo Progetto';
+    document.title = `${title} — PianteStudio`;
+  }, [project.name]);
+
   // Scorciatoie da tastiera globali
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+
+      if (mod && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        setShowSaveProjectModal(true);
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       const isInput =
         target &&
@@ -80,8 +97,6 @@ export const App: React.FC = () => {
           target.tagName === 'SELECT' ||
           target.isContentEditable);
       if (isInput) return;
-
-      const mod = e.ctrlKey || e.metaKey;
 
       if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
         e.preventDefault();
@@ -187,6 +202,7 @@ export const App: React.FC = () => {
     clearSelection,
     showShortcutsModal,
     setShowShortcutsModal,
+    setShowSaveProjectModal,
   ]);
 
   const handleLoadSampleFloorplan = () => {
@@ -267,6 +283,8 @@ export const App: React.FC = () => {
 
       <Toast />
       <ShortcutsModal />
+      <SaveProjectModal />
+      <NewProjectModal />
       {showCropModal && project.floorplan && (
         <FloorplanCropModal
           floorplan={project.floorplan}
