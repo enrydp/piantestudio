@@ -190,8 +190,11 @@ export const RoomFinishesPanel: React.FC = () => {
     updateRoomFinish,
     applyFinishToAllRooms,
     resetRoomFinish,
+    pushHistorySnapshot,
     setStep,
   } = useProjectStore();
+
+  const roomNameEditCapturedRef = useRef(false);
 
   const detectedRooms = useMemo(
     () => detectRooms(project.walls, project.furniture),
@@ -338,7 +341,19 @@ export const RoomFinishesPanel: React.FC = () => {
               type="text"
               value={finish.customName ?? ''}
               placeholder={activeRoom.name}
-              onChange={(e) => patchRoom({ customName: e.target.value }, false)}
+              onFocus={() => {
+                roomNameEditCapturedRef.current = false;
+              }}
+              onChange={(e) => {
+                if (!roomNameEditCapturedRef.current) {
+                  pushHistorySnapshot('Rinomina stanza');
+                  roomNameEditCapturedRef.current = true;
+                }
+                patchRoom({ customName: e.target.value }, false);
+              }}
+              onBlur={() => {
+                roomNameEditCapturedRef.current = false;
+              }}
               aria-label="Nome stanza"
               title="Rinomina questa stanza (es. Soggiorno, Cucina, Bagno)"
               className="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"

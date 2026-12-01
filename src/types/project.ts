@@ -377,6 +377,41 @@ export type EditorTool =
   | 'demolish'
   | 'place_opening';
 
+/** Impostazioni salvate della sezione Step 5 (Impianti & Vernice), incluse in Undo/Redo e JSON */
+export interface MepSettings {
+  ceiLevel?: 'livello1' | 'livello2' | 'livello3';
+  panelPosition?: Point2D;
+  hasCustomPanel?: boolean;
+  includeInduction?: boolean;
+  includeAcLine?: boolean;
+  pipeMaterial?: 'multistrato' | 'pex' | 'ppr' | 'rame';
+  waterManifoldPosition?: Point2D;
+  hasCustomWaterManifold?: boolean;
+  waterManifoldRemoved?: boolean;
+  includeHotWater?: boolean;
+  includeDrains?: boolean;
+  heatingManifoldPosition?: Point2D;
+  hasCustomHeatingManifold?: boolean;
+  heatingManifoldRemoved?: boolean;
+  primaryPipeDiameterMm?: 26 | 32;
+  hvacGeneratorOverride?:
+    | 'auto'
+    | 'hp_monobloc_water'
+    | 'hp_split_gas'
+    | 'boiler_gas'
+    | 'boiler_pellet';
+  splitFluidMode?: 'auto' | 'water' | 'gas';
+  paintType?: 'lavabile' | 'traspirante' | 'smalto_murale';
+  wallSides?: 'auto' | 'single' | 'both';
+  coats?: 1 | 2 | 3;
+  includeCeiling?: boolean;
+  includePrimer?: boolean;
+  yieldSqmPerLiter?: number;
+  paintDensityKgPerL?: number;
+  bucketKg?: 5 | 14 | 20 | 25;
+  wastePct?: number;
+}
+
 /** Snapshot modificabile del progetto (salvato in Undo/Redo e JSON) */
 export interface ProjectData {
   name: string;
@@ -393,6 +428,8 @@ export interface ProjectData {
   /** Finiture per singola stanza del piano attivo */
   roomFinishes?: Record<string, RoomFinish>;
   renderSettings: RenderSettings;
+  /** Configurazione impianti & vernice (Step 5) */
+  mepSettings?: MepSettings;
 }
 
 /** Configurazione di default per ogni tipo di apertura (misure in metri) */

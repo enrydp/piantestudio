@@ -71,6 +71,7 @@ export const HeaderWizard: React.FC = () => {
     setStep,
     project,
     setProjectName,
+    pushHistorySnapshot,
     past,
     future,
     undo,
@@ -84,6 +85,9 @@ export const HeaderWizard: React.FC = () => {
   } = useProjectStore();
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const nameEditCapturedRef = useRef(false);
+  const lastUndoLabel = past.length > 0 ? past[past.length - 1].label : null;
+  const nextRedoLabel = future.length > 0 ? future[0].label : null;
 
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -114,7 +118,19 @@ export const HeaderWizard: React.FC = () => {
             <input
               type="text"
               value={project.name}
-              onChange={(e) => setProjectName(e.target.value)}
+              onFocus={() => {
+                nameEditCapturedRef.current = false;
+              }}
+              onChange={(e) => {
+                if (!nameEditCapturedRef.current) {
+                  pushHistorySnapshot('Rinomina progetto');
+                  nameEditCapturedRef.current = true;
+                }
+                setProjectName(e.target.value, false);
+              }}
+              onBlur={() => {
+                nameEditCapturedRef.current = false;
+              }}
               placeholder="Nome progetto..."
               maxLength={80}
               aria-label="Nome progetto"
@@ -175,24 +191,38 @@ export const HeaderWizard: React.FC = () => {
 
       {/* Azioni globali */}
       <div className="flex items-center gap-1 shrink-0">
-        <div className="flex items-center border-r border-slate-200 dark:border-slate-800 pr-1.5 mr-0.5 gap-0.5">
+        <div className="flex items-center border-r border-slate-200 dark:border-slate-800 pr-1.5 mr-0.5 gap-1">
           <button
             type="button"
             onClick={undo}
             disabled={past.length === 0}
-            title="Annulla (Ctrl+Z)"
-            aria-label="Annulla"
-            className="p-1.5 rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+            title={
+              lastUndoLabel
+                ? `Annulla: ${lastUndoLabel} (Ctrl+Z)`
+                : 'Nessuna azione da annullare (Ctrl+Z)'
+            }
+            aria-label="Annulla ultima azione"
+            className="flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100/80 dark:bg-slate-800/80 hover:bg-blue-50 dark:hover:bg-blue-950/60 hover:text-blue-700 dark:hover:text-blue-300 border border-slate-200/80 dark:border-slate-700/80 disabled:opacity-35 disabled:cursor-not-allowed transition-colors cursor-pointer"
           >
-            <Undo2 className="w-4 h-4" />
+            <Undo2 className="w-3.5 h-3.5 shrink-0" />
+            <span className="hidden md:inline">Annulla</span>
+            {past.length > 0 && (
+              <span className="hidden xl:inline text-[10px] font-mono px-1 rounded bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300">
+                {past.length}
+              </span>
+            )}
           </button>
           <button
             type="button"
             onClick={redo}
             disabled={future.length === 0}
-            title="Ripeti (Ctrl+Y / Ctrl+Shift+Z)"
-            aria-label="Ripeti"
-            className="p-1.5 rounded-md text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
+            title={
+              nextRedoLabel
+                ? `Ripeti: ${nextRedoLabel} (Ctrl+Y / Ctrl+Shift+Z)`
+                : 'Nessuna azione da ripetere (Ctrl+Y)'
+            }
+            aria-label="Ripeti azione"
+            className="p-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer"
           >
             <Redo2 className="w-4 h-4" />
           </button>

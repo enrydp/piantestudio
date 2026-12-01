@@ -8,7 +8,7 @@
  * - Analisi avanzata opzionale tramite Google Gemini API Key (condivisa con la modale Foto AI)
  * - Esportazione immediata CSV (Excel) e Stampa / PDF
  */
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -67,6 +67,7 @@ export const MepEstimatorView: React.FC<MepEstimatorViewProps> = ({
     addFurnitureFromCatalog,
     updateFurniture,
     deleteFurnitureIds,
+    updateMepSettings,
     showToast,
   } = useProjectStore();
 
@@ -80,60 +81,61 @@ export const MepEstimatorView: React.FC<MepEstimatorViewProps> = ({
     [project, rooms]
   );
 
-  const [config, setConfig] = useState<MepConfig>(() => ({
-    ceiLevel: 'livello2',
-    panelPosition: defaults.panelPosition,
-    includeInduction: true,
-    includeAcLine: true,
-    pipeMaterial: 'multistrato',
-    waterManifoldPosition: defaults.waterManifoldPosition,
-    includeHotWater: true,
-    includeDrains: true,
-    heatingManifoldPosition: defaults.heatingManifoldPosition,
-    primaryPipeDiameterMm: 26,
-    hvacGeneratorOverride: 'auto',
-    splitFluidMode: 'auto',
-    paintType: 'lavabile',
-    wallSides: 'auto',
-    coats: 2,
-    includeCeiling: true,
-    includePrimer: true,
-    yieldSqmPerLiter: PAINT_TYPE_PRESETS.lavabile.defaultYield,
-    paintDensityKgPerL: PAINT_TYPE_PRESETS.lavabile.defaultDensity,
-    bucketKg: 20,
-    wastePct: 15,
-  }));
+  const savedMep = project.mepSettings;
+  const hasCustomPanel = Boolean(savedMep?.hasCustomPanel && savedMep.panelPosition);
+  const hasCustomWaterManifold = Boolean(
+    savedMep?.hasCustomWaterManifold && savedMep.waterManifoldPosition
+  );
+  const hasCustomHeatingManifold = Boolean(
+    savedMep?.hasCustomHeatingManifold && savedMep.heatingManifoldPosition
+  );
+  const waterManifoldRemoved =
+    Boolean(savedMep?.waterManifoldRemoved) && !defaults.placedWaterManifoldId;
+  const heatingManifoldRemoved =
+    Boolean(savedMep?.heatingManifoldRemoved) && !defaults.placedHeatingManifoldId;
 
-  const [hasCustomPanel, setHasCustomPanel] = useState(false);
-  const [hasCustomWaterManifold, setHasCustomWaterManifold] = useState(false);
-  const [hasCustomHeatingManifold, setHasCustomHeatingManifold] = useState(false);
-  const [waterManifoldRemoved, setWaterManifoldRemoved] = useState(false);
-  const [heatingManifoldRemoved, setHeatingManifoldRemoved] = useState(false);
-
-  // Se l'utente inserisce un collettore nello Step 2, riattivalo automaticamente anche in Step 4
-  useEffect(() => {
-    if (defaults.placedWaterManifoldId) setWaterManifoldRemoved(false);
-  }, [defaults.placedWaterManifoldId]);
-
-  useEffect(() => {
-    if (defaults.placedHeatingManifoldId) setHeatingManifoldRemoved(false);
-  }, [defaults.placedHeatingManifoldId]);
-
-  // Mantieni sincronizzati i punti con i collettori reali posizionati in pianta (o default finché non spostati)
-  useEffect(() => {
-    setConfig((prev) => ({
-      ...prev,
-      panelPosition: hasCustomPanel ? prev.panelPosition : defaults.panelPosition,
+  const config: MepConfig = useMemo(
+    () => ({
+      ceiLevel: savedMep?.ceiLevel ?? 'livello2',
+      panelPosition:
+        hasCustomPanel && savedMep?.panelPosition
+          ? savedMep.panelPosition
+          : defaults.panelPosition,
+      includeInduction: savedMep?.includeInduction ?? true,
+      includeAcLine: savedMep?.includeAcLine ?? true,
+      pipeMaterial: savedMep?.pipeMaterial ?? 'multistrato',
       waterManifoldPosition:
-        defaults.placedWaterManifoldId || !hasCustomWaterManifold
+        defaults.placedWaterManifoldId || !hasCustomWaterManifold || !savedMep?.waterManifoldPosition
           ? defaults.waterManifoldPosition
-          : prev.waterManifoldPosition,
+          : savedMep.waterManifoldPosition,
+      includeHotWater: savedMep?.includeHotWater ?? true,
+      includeDrains: savedMep?.includeDrains ?? true,
       heatingManifoldPosition:
-        defaults.placedHeatingManifoldId || !hasCustomHeatingManifold
+        defaults.placedHeatingManifoldId ||
+        !hasCustomHeatingManifold ||
+        !savedMep?.heatingManifoldPosition
           ? defaults.heatingManifoldPosition
-          : prev.heatingManifoldPosition,
-    }));
-  }, [defaults, hasCustomPanel, hasCustomWaterManifold, hasCustomHeatingManifold]);
+          : savedMep.heatingManifoldPosition,
+      primaryPipeDiameterMm: savedMep?.primaryPipeDiameterMm ?? 26,
+      hvacGeneratorOverride: savedMep?.hvacGeneratorOverride ?? 'auto',
+      splitFluidMode: savedMep?.splitFluidMode ?? 'auto',
+      paintType: savedMep?.paintType ?? 'lavabile',
+      wallSides: savedMep?.wallSides ?? 'auto',
+      coats: savedMep?.coats ?? 2,
+      includeCeiling: savedMep?.includeCeiling ?? true,
+      includePrimer: savedMep?.includePrimer ?? true,
+      yieldSqmPerLiter: savedMep?.yieldSqmPerLiter ?? PAINT_TYPE_PRESETS.lavabile.defaultYield,
+      paintDensityKgPerL: savedMep?.paintDensityKgPerL ?? PAINT_TYPE_PRESETS.lavabile.defaultDensity,
+      bucketKg: savedMep?.bucketKg ?? 20,
+      wastePct: savedMep?.wastePct ?? 15,
+    }),
+    [savedMep, defaults, hasCustomPanel, hasCustomWaterManifold, hasCustomHeatingManifold]
+  );
+
+  const setConfig = (updater: MepConfig | ((prev: MepConfig) => MepConfig)) => {
+    const next = typeof updater === 'function' ? updater(config) : updater;
+    updateMepSettings(next, true, 'Modifica parametri impianti / vernice');
+  };
 
   const estimate = useMemo(
     () => estimateMepAndPaint(project, rooms, config),
@@ -418,39 +420,56 @@ export const MepEstimatorView: React.FC<MepEstimatorViewProps> = ({
   );
 
   const handleMovePanel = (pt: Point2D) => {
-    setHasCustomPanel(true);
-    setConfig((prev) => ({ ...prev, panelPosition: pt }));
+    updateMepSettings({ panelPosition: pt, hasCustomPanel: true }, true, 'Sposta Quadro Elettrico');
     showToast('Quadro Elettrico spostato: cavi ricalcolati!', 'info');
   };
 
   const handlePlaceOrMoveWaterManifold = (pt: Point2D) => {
-    setWaterManifoldRemoved(false);
-    setHasCustomWaterManifold(true);
-    setConfig((prev) => ({ ...prev, waterManifoldPosition: pt }));
     if (defaults.placedWaterManifoldId) {
       updateFurniture(defaults.placedWaterManifoldId, { x: pt.x, y: pt.y });
+      updateMepSettings(
+        { waterManifoldPosition: pt, hasCustomWaterManifold: true, waterManifoldRemoved: false },
+        false
+      );
       showToast('Collettore Acqua spostato: tubi sanitari ricalcolati!', 'success');
     } else {
       const catItem = CATALOG.find((c) => c.id === 'manifold-water');
       if (catItem) {
         addFurnitureFromCatalog(catItem, pt.x, pt.y);
       }
+      updateMepSettings(
+        { waterManifoldPosition: pt, hasCustomWaterManifold: true, waterManifoldRemoved: false },
+        false
+      );
       showToast('Collettore Acqua inserito sulla piantina: tubi sanitari collegati!', 'success');
     }
   };
 
   const handlePlaceOrMoveHeatingManifold = (pt: Point2D) => {
-    setHeatingManifoldRemoved(false);
-    setHasCustomHeatingManifold(true);
-    setConfig((prev) => ({ ...prev, heatingManifoldPosition: pt }));
     if (defaults.placedHeatingManifoldId) {
       updateFurniture(defaults.placedHeatingManifoldId, { x: pt.x, y: pt.y });
+      updateMepSettings(
+        {
+          heatingManifoldPosition: pt,
+          hasCustomHeatingManifold: true,
+          heatingManifoldRemoved: false,
+        },
+        false
+      );
       showToast('Collettore Riscaldamento spostato: dorsale e diramazioni ricalcolate!', 'success');
     } else {
       const catItem = CATALOG.find((c) => c.id === 'manifold-heating');
       if (catItem) {
         addFurnitureFromCatalog(catItem, pt.x, pt.y);
       }
+      updateMepSettings(
+        {
+          heatingManifoldPosition: pt,
+          hasCustomHeatingManifold: true,
+          heatingManifoldRemoved: false,
+        },
+        false
+      );
       showToast('Collettore Riscaldamento inserito sulla piantina: tubi collegati!', 'success');
     }
   };
@@ -461,9 +480,14 @@ export const MepEstimatorView: React.FC<MepEstimatorViewProps> = ({
       .map((f) => f.id);
     if (ids.length > 0) {
       deleteFurnitureIds(ids);
+      updateMepSettings({ waterManifoldRemoved: true, hasCustomWaterManifold: false }, false);
+    } else {
+      updateMepSettings(
+        { waterManifoldRemoved: true, hasCustomWaterManifold: false },
+        true,
+        'Rimuovi Collettore Acqua'
+      );
     }
-    setWaterManifoldRemoved(true);
-    setHasCustomWaterManifold(false);
     showToast('Collettore Acqua rimosso dalla piantina (puoi reinserirlo quando vuoi)', 'info');
   };
 
@@ -473,9 +497,14 @@ export const MepEstimatorView: React.FC<MepEstimatorViewProps> = ({
       .map((f) => f.id);
     if (ids.length > 0) {
       deleteFurnitureIds(ids);
+      updateMepSettings({ heatingManifoldRemoved: true, hasCustomHeatingManifold: false }, false);
+    } else {
+      updateMepSettings(
+        { heatingManifoldRemoved: true, hasCustomHeatingManifold: false },
+        true,
+        'Rimuovi Collettore Riscaldamento'
+      );
     }
-    setHeatingManifoldRemoved(true);
-    setHasCustomHeatingManifold(false);
     showToast(
       'Collettore Riscaldamento rimosso dalla piantina (puoi reinserirlo quando vuoi)',
       'info'

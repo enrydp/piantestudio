@@ -136,6 +136,7 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
     updateFurniture,
     moveFurnitureBatch,
     pushHistorySnapshot,
+    historyVersion,
     showCropModal,
     showGhostLevel,
     setShowGhostLevel,
@@ -188,11 +189,13 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
     }
   }, [activeTool, showGhostLevel, project, setShowGhostLevel]);
 
-  // Azzera i punti di allineamento al cambio piano
+  // Azzera i punti di allineamento e bozze al cambio piano o dopo un Undo/Redo
   useEffect(() => {
     setAlignPoints([]);
     setAlignSnapVertex(null);
-  }, [project.activeLevelId]);
+    setDraftPoints([]);
+    setPreviewPoint(null);
+  }, [project.activeLevelId, historyVersion]);
 
   // Stato tracciatura polilinea muri (Step 0)
   const [draftPoints, setDraftPoints] = useState<Point2D[]>([]);
@@ -517,7 +520,7 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
 
     // STEP 0: Trascinamento diretto della piantina di sfondo (sopra il Ghost)
     if (step === 0 && activeTool === 'move_floorplan' && project.floorplan) {
-      pushHistorySnapshot();
+      pushHistorySnapshot('Sposta piantina');
       moveFloorplanRef.current = {
         startMeters: ptMeters,
         origOffX: project.floorplan.offsetX ?? 0,
@@ -828,7 +831,7 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
 
   /** Spostamento mobile singolo o multi-selezione (Step 2) */
   const handleFurnitureDragStart = () => {
-    pushHistorySnapshot();
+    pushHistorySnapshot('Sposta arredo');
     const origins: Record<string, Point2D> = {};
     for (const f of project.furniture) {
       origins[f.id] = { x: f.x, y: f.y };
@@ -1139,7 +1142,7 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
             defaultWallThickness={defaultWallThickness}
             onSelectWall={(id) => selectWall(id)}
             onToggleDemolishWall={(id) => toggleDemolishWall(id)}
-            onVertexDragStart={() => pushHistorySnapshot()}
+            onVertexDragStart={() => pushHistorySnapshot('Sposta vertice muro')}
             onVertexDragMove={(wallId, endpoint, posMeters) => {
               const hit = findNearestVertex(posMeters, project.walls, 0.18, wallId);
               const finalPos = hit ?? {
@@ -1160,7 +1163,7 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
             isDark={isDark}
             translucentCutout={effectiveWallOpacity < 0.85}
             onSelectOpening={(id) => selectOpening(id)}
-            onOpeningDragStart={() => pushHistorySnapshot()}
+            onOpeningDragStart={() => pushHistorySnapshot('Sposta apertura')}
             onOpeningDragMove={handleOpeningDragMove}
             onOpeningDragEnd={() => {}}
           />
@@ -1218,7 +1221,7 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
             onDragStart={handleFurnitureDragStart}
             onDragMove={handleFurnitureDragMove}
             onDragEnd={() => {}}
-            onRotateStart={() => pushHistorySnapshot()}
+            onRotateStart={() => pushHistorySnapshot('Ruota arredo')}
             onRotateMove={(id, deg) => updateFurniture(id, { rotation: deg }, false)}
             onRotateEnd={() => {}}
           />

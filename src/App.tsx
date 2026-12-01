@@ -90,6 +90,38 @@ export const App: React.FC = () => {
       }
 
       const target = e.target as HTMLElement | null;
+      const inputType =
+        target && target.tagName === 'INPUT'
+          ? ((target as HTMLInputElement).type || 'text').toLowerCase()
+          : '';
+      const isTextEditingInput = Boolean(
+        target &&
+          (target.tagName === 'TEXTAREA' ||
+            target.isContentEditable ||
+            (target.tagName === 'INPUT' &&
+              !['range', 'checkbox', 'radio', 'color', 'button', 'submit', 'reset', 'file'].includes(
+                inputType
+              )))
+      );
+
+      // Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z funzionano OVUNQUE (anche dopo slider, checkbox, colori o select),
+      // tranne mentre si digita dentro un campo di testo vero e proprio
+      if (!isTextEditingInput) {
+        if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
+          e.preventDefault();
+          undo();
+          return;
+        }
+        if (
+          (mod && e.key.toLowerCase() === 'y') ||
+          (mod && e.shiftKey && e.key.toLowerCase() === 'z')
+        ) {
+          e.preventDefault();
+          redo();
+          return;
+        }
+      }
+
       const isInput =
         target &&
         (target.tagName === 'INPUT' ||
@@ -98,19 +130,6 @@ export const App: React.FC = () => {
           target.isContentEditable);
       if (isInput) return;
 
-      if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
-        e.preventDefault();
-        undo();
-        return;
-      }
-      if (
-        (mod && e.key.toLowerCase() === 'y') ||
-        (mod && e.shiftKey && e.key.toLowerCase() === 'z')
-      ) {
-        e.preventDefault();
-        redo();
-        return;
-      }
       if (e.key === '?' || (e.shiftKey && e.key === '/')) {
         e.preventDefault();
         setShowShortcutsModal(!showShortcutsModal);

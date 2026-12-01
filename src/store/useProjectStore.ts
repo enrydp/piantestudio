@@ -19,6 +19,7 @@ import type {
   Furniture,
   FurnitureCatalogItem,
   LevelViewMode3D,
+  MepSettings,
   Opening,
   OpeningType,
   Point2D,
@@ -55,7 +56,7 @@ const GARDEN_CHAIR_CATALOG_ITEM = (rawCatalog as FurnitureCatalogItem[]).find(
 
 const STORAGE_KEY = 'piantestudio_project_v1';
 const THEME_KEY = 'piantestudio_theme_v1';
-const MAX_HISTORY = 80;
+const MAX_HISTORY = 120;
 
 export function generateId(prefix: string): string {
   return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
@@ -147,6 +148,20 @@ function cloneProject(p: ProjectData): ProjectData {
     furniture: normalized.furniture.map((f) => ({ ...f })),
     roomFinishes: clonedFinishes,
     renderSettings: { ...normalized.renderSettings },
+    mepSettings: normalized.mepSettings
+      ? {
+          ...normalized.mepSettings,
+          panelPosition: normalized.mepSettings.panelPosition
+            ? { ...normalized.mepSettings.panelPosition }
+            : undefined,
+          waterManifoldPosition: normalized.mepSettings.waterManifoldPosition
+            ? { ...normalized.mepSettings.waterManifoldPosition }
+            : undefined,
+          heatingManifoldPosition: normalized.mepSettings.heatingManifoldPosition
+            ? { ...normalized.mepSettings.heatingManifoldPosition }
+            : undefined,
+        }
+      : undefined,
   };
 }
 
@@ -232,11 +247,18 @@ export interface ToastMessage {
   type: 'info' | 'success' | 'warning' | 'error';
 }
 
+export interface HistoryEntry {
+  project: ProjectData;
+  label: string;
+}
+
 interface ProjectStore {
   // Stato progetto e cronologia Undo/Redo
   project: ProjectData;
-  past: ProjectData[];
-  future: ProjectData[];
+  past: HistoryEntry[];
+  future: HistoryEntry[];
+  /** Incrementato ad ogni Undo/Redo per ripulire eventuali anteprime temporanee nel canvas */
+  historyVersion: number;
 
   // Navigazione Wizard e UI
   step: WizardStep;
@@ -308,7 +330,7 @@ interface ProjectStore {
   deleteLevel: (levelId: string) => void;
 
   // Azioni Progetto & Cronologia
-  setProjectName: (name: string) => void;
+  setProjectName: (name: string, recordHistory?: boolean) => void;
   undo: () => void;
   redo: () => void;
   canUndo: () => boolean;
@@ -324,7 +346,7 @@ interface ProjectStore {
     meta?: { scaleRatio: number; preserveCalibration: boolean }
   ) => void;
   applyCadImport: (floorplan: FloorplanImage, pixelsPerMeter: number, walls: Wall[]) => void;
-  setFloorplanOpacity: (opacity: number) => void;
+  setFloorplanOpacity: (opacity: number, recordHistory?: boolean) => void;
   updateFloorplanTransform: (
     patch: {
       offsetX?: number;
@@ -333,7 +355,8 @@ interface ProjectStore {
       keystoneV?: number;
       keystoneH?: number;
     },
-    recordHistory?: boolean
+    recordHistory?: boolean,
+    label?: string
   ) => void;
   nudgeFloorplanScale: (scaleMultiplier: number) => void;
   alignFloorplanByTwoPoints: (
@@ -359,7 +382,7 @@ interface ProjectStore {
   deleteWall: (id: string) => void;
   clearAllWalls: () => void;
   selectWall: (id: string | null) => void;
-  pushHistorySnapshot: () => void;
+  pushHistorySnapshot: (label?: string) => void;
 
   // Step 1: Aperture
   addOpening: (wallId: string, type: OpeningType, position: number) => Opening;
@@ -396,28 +419,46 @@ interface ProjectStore {
   toggleFurnitureSelection: (id: string) => void;
   clearSelection: () => void;
 
-  // Step 3: Impostazioni 3D
-  updateRenderSettings: (patch: Partial<RenderSettings>) => void;
+  // Step 4: Impostazioni 3D
+  updateRenderSettings: (
+    patch: Partial<RenderSettings>,
+    recordHistory?: boolean,
+    label?: string
+  ) => void;
   setCameraMode: (mode: CameraMode3D) => void;
   setLevelViewMode3D: (mode: LevelViewMode3D) => void;
   setFloorTexture: (tex: FloorTextureType) => void;
   setFloorColor: (color: string) => void;
   setWallColor: (color: string) => void;
-  setTimeOfDay: (hour: number) => void;
+  setTimeOfDay: (hour: number, recordHistory?: boolean) => void;
+
+  // Step 5: Impostazioni Impianti & Vernice
+  updateMepSettings: (
+    patch: Partial<MepSettings>,
+    recordHistory?: boolean,
+    label?: string
+  ) => void;
 }
 
 const initialProject = loadFromStorage();
 
 export const useProjectStore = create<ProjectStore>((set, get) => {
   /** Registra lo stato corrente nello stack past e aggiorna project + localStorage (sincronizzando il piano attivo in levels) */
-  const commit = (updater: (prev: ProjectData) => ProjectData, recordHistory = true) => {
+  const commit = (
+    updater: (prev: ProjectData) => ProjectData,
+    recordHistory = true,
+    label = 'Modifica'
+  ) => {
     set((state) => {
       const nextProject = ensureProjectLevels(updater(state.project));
       persistToStorage(nextProject);
       if (!recordHistory) {
         return { project: nextProject };
       }
-      const nextPast = [...state.past, cloneProject(state.project)].slice(-MAX_HISTORY);
+      const nextPast = [
+        ...state.past,
+        { project: cloneProject(state.project), label },
+      ].slice(-MAX_HISTORY);
       return {
         project: nextProject,
         past: nextPast,
@@ -430,6 +471,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     project: initialProject,
     past: [],
     future: [],
+    historyVersion: 0,
 
     step: 0,
     theme: loadTheme(),
@@ -584,20 +626,24 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         roomFinishes: {},
       };
 
-      commit((p) => {
-        const synced = ensureProjectLevels(p);
-        return {
-          ...synced,
-          levels: [...(synced.levels ?? []), newLevel],
-          activeLevelId: newId,
-          floorplan: newLevel.floorplan,
-          calibration: newLevel.calibration,
-          walls: newLevel.walls,
-          openings: [],
-          furniture: [],
-          roomFinishes: {},
-        };
-      });
+      commit(
+        (p) => {
+          const synced = ensureProjectLevels(p);
+          return {
+            ...synced,
+            levels: [...(synced.levels ?? []), newLevel],
+            activeLevelId: newId,
+            floorplan: newLevel.floorplan,
+            calibration: newLevel.calibration,
+            walls: newLevel.walls,
+            openings: [],
+            furniture: [],
+            roomFinishes: {},
+          };
+        },
+        true,
+        `Aggiungi piano "${newName}"`
+      );
       set({
         selectedWallId: null,
         selectedOpeningId: null,
@@ -615,27 +661,35 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     renameLevel: (levelId, name) => {
       const clean = name.trim();
       if (!clean) return;
-      commit((p) => {
-        const synced = ensureProjectLevels(p);
-        return {
-          ...synced,
-          levels: (synced.levels ?? []).map((l) =>
-            l.id === levelId ? { ...l, name: clean } : l
-          ),
-        };
-      });
+      commit(
+        (p) => {
+          const synced = ensureProjectLevels(p);
+          return {
+            ...synced,
+            levels: (synced.levels ?? []).map((l) =>
+              l.id === levelId ? { ...l, name: clean } : l
+            ),
+          };
+        },
+        true,
+        `Rinomina piano in "${clean}"`
+      );
     },
 
     updateLevelMeta: (levelId, patch) => {
-      commit((p) => {
-        const synced = ensureProjectLevels(p);
-        return {
-          ...synced,
-          levels: (synced.levels ?? []).map((l) =>
-            l.id === levelId ? { ...l, ...patch } : l
-          ),
-        };
-      });
+      commit(
+        (p) => {
+          const synced = ensureProjectLevels(p);
+          return {
+            ...synced,
+            levels: (synced.levels ?? []).map((l) =>
+              l.id === levelId ? { ...l, ...patch } : l
+            ),
+          };
+        },
+        true,
+        'Modifica parametri piano'
+      );
     },
 
     copyWallsFromReferenceLevel: () => {
@@ -656,10 +710,14 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         start: { ...w.start },
         end: { ...w.end },
       }));
-      commit((p) => ({
-        ...p,
-        walls: [...p.walls, ...clonedWalls],
-      }));
+      commit(
+        (p) => ({
+          ...p,
+          walls: [...p.walls, ...clonedWalls],
+        }),
+        true,
+        `Copia muri da "${refLevel.name}"`
+      );
       get().showToast(
         `Copiati ${clonedWalls.length} muri da "${refLevel.name}" sul piano attivo!`,
         'success'
@@ -674,22 +732,26 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       const remaining = levels.filter((l) => l.id !== levelId);
       const nextActive =
         remaining.find((l) => l.order === 0) ?? remaining[0];
-      commit((p) => {
-        const synced = ensureProjectLevels(p);
-        const kept = (synced.levels ?? []).filter((l) => l.id !== levelId);
-        const fallback = kept.find((l) => l.id === nextActive.id) ?? kept[0];
-        return {
-          ...synced,
-          levels: kept,
-          activeLevelId: fallback.id,
-          floorplan: fallback.floorplan,
-          calibration: fallback.calibration,
-          walls: fallback.walls,
-          openings: fallback.openings,
-          furniture: fallback.furniture,
-          roomFinishes: fallback.roomFinishes ?? {},
-        };
-      });
+      commit(
+        (p) => {
+          const synced = ensureProjectLevels(p);
+          const kept = (synced.levels ?? []).filter((l) => l.id !== levelId);
+          const fallback = kept.find((l) => l.id === nextActive.id) ?? kept[0];
+          return {
+            ...synced,
+            levels: kept,
+            activeLevelId: fallback.id,
+            floorplan: fallback.floorplan,
+            calibration: fallback.calibration,
+            walls: fallback.walls,
+            openings: fallback.openings,
+            furniture: fallback.furniture,
+            roomFinishes: fallback.roomFinishes ?? {},
+          };
+        },
+        true,
+        target ? `Elimina piano "${target.name}"` : 'Elimina piano'
+      );
       set({
         selectedWallId: null,
         selectedOpeningId: null,
@@ -702,11 +764,12 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       }
     },
 
-    setProjectName: (name) => commit((p) => ({ ...p, name }), false),
+    setProjectName: (name, recordHistory = true) =>
+      commit((p) => ({ ...p, name }), recordHistory, 'Rinomina progetto'),
 
-    pushHistorySnapshot: () => {
+    pushHistorySnapshot: (label = 'Modifica') => {
       set((state) => ({
-        past: [...state.past, cloneProject(state.project)].slice(-MAX_HISTORY),
+        past: [...state.past, { project: cloneProject(state.project), label }].slice(-MAX_HISTORY),
         future: [],
       }));
     },
@@ -714,35 +777,49 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     undo: () => {
       const state = get();
       if (state.past.length === 0) return;
-      const previous = state.past[state.past.length - 1];
+      const entry = state.past[state.past.length - 1];
       const nextPast = state.past.slice(0, -1);
-      const nextFuture = [cloneProject(state.project), ...state.future].slice(0, MAX_HISTORY);
-      persistToStorage(previous);
+      const nextFuture = [
+        { project: cloneProject(state.project), label: entry.label },
+        ...state.future,
+      ].slice(0, MAX_HISTORY);
+      persistToStorage(entry.project);
       set({
-        project: previous,
+        project: entry.project,
         past: nextPast,
         future: nextFuture,
+        historyVersion: state.historyVersion + 1,
         selectedWallId: null,
         selectedOpeningId: null,
         selectedFurnitureIds: [],
+        selectedRoomId2D: null,
+        selectedRoomId3D: null,
       });
+      get().showToast(`Annullato: ${entry.label}`, 'info');
     },
 
     redo: () => {
       const state = get();
       if (state.future.length === 0) return;
-      const next = state.future[0];
+      const entry = state.future[0];
       const nextFuture = state.future.slice(1);
-      const nextPast = [...state.past, cloneProject(state.project)].slice(-MAX_HISTORY);
-      persistToStorage(next);
+      const nextPast = [
+        ...state.past,
+        { project: cloneProject(state.project), label: entry.label },
+      ].slice(-MAX_HISTORY);
+      persistToStorage(entry.project);
       set({
-        project: next,
+        project: entry.project,
         past: nextPast,
         future: nextFuture,
+        historyVersion: state.historyVersion + 1,
         selectedWallId: null,
         selectedOpeningId: null,
         selectedFurnitureIds: [],
+        selectedRoomId2D: null,
+        selectedRoomId3D: null,
       });
+      get().showToast(`Ripristinato: ${entry.label}`, 'info');
     },
 
     canUndo: () => get().past.length > 0,
@@ -750,7 +827,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
 
     resetProject: (name) => {
       const empty = createEmptyProject(name);
-      commit(() => empty, true);
+      commit(() => empty, true, 'Nuovo progetto');
       set({
         step: 0,
         activeTool: 'select',
@@ -800,7 +877,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
               roomFinishes: active.roomFinishes ?? {},
             }
           : normalized;
-        commit(() => merged, true);
+        commit(() => merged, true, `Importa progetto "${merged.name}"`);
         set({
           selectedWallId: null,
           selectedOpeningId: null,
@@ -822,11 +899,15 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
 
     // --- STEP 0 ---
     setFloorplan: (floorplan) => {
-      commit((p) => ({
-        ...p,
-        floorplan,
-        calibration: { ...DEFAULT_CALIBRATION },
-      }));
+      commit(
+        (p) => ({
+          ...p,
+          floorplan,
+          calibration: { ...DEFAULT_CALIBRATION },
+        }),
+        true,
+        floorplan ? 'Carica piantina' : 'Cancella piantina'
+      );
       if (floorplan) {
         set({ activeTool: 'calibrate' });
         get().showToast('Piantina caricata! Clicca due punti noti per calibrare la scala.', 'success');
@@ -846,19 +927,23 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         currentCal.pixelsPerMeter > 0 &&
         (meta?.scaleRatio ?? 1) > 0;
 
-      commit((p) => ({
-        ...p,
-        floorplan: cropped,
-        calibration: keepScale
-          ? {
-              pointA: null,
-              pointB: null,
-              realLengthCm: null,
-              pixelsPerMeter: Number((p.calibration.pixelsPerMeter * (meta?.scaleRatio ?? 1)).toFixed(4)),
-              isCalibrated: true,
-            }
-          : { ...DEFAULT_CALIBRATION },
-      }));
+      commit(
+        (p) => ({
+          ...p,
+          floorplan: cropped,
+          calibration: keepScale
+            ? {
+                pointA: null,
+                pointB: null,
+                realLengthCm: null,
+                pixelsPerMeter: Number((p.calibration.pixelsPerMeter * (meta?.scaleRatio ?? 1)).toFixed(4)),
+                isCalibrated: true,
+              }
+            : { ...DEFAULT_CALIBRATION },
+        }),
+        true,
+        'Ritaglia / Raddrizza piantina'
+      );
       set({ showCropModal: false, activeTool: keepScale ? 'wall' : 'calibrate' });
       get().showToast(
         keepScale
@@ -869,19 +954,23 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     },
 
     applyCadImport: (floorplan, pixelsPerMeter, walls) => {
-      commit((p) => ({
-        ...p,
-        floorplan,
-        calibration: {
-          pointA: null,
-          pointB: null,
-          realLengthCm: null,
-          pixelsPerMeter,
-          isCalibrated: true,
-        },
-        walls: walls.length > 0 ? walls : p.walls,
-        openings: walls.length > 0 ? [] : p.openings,
-      }));
+      commit(
+        (p) => ({
+          ...p,
+          floorplan,
+          calibration: {
+            pointA: null,
+            pointB: null,
+            realLengthCm: null,
+            pixelsPerMeter,
+            isCalibrated: true,
+          },
+          walls: walls.length > 0 ? walls : p.walls,
+          openings: walls.length > 0 ? [] : p.openings,
+        }),
+        true,
+        'Importa file CAD'
+      );
       set({
         activeTool: walls.length > 0 ? 'select' : 'wall',
         selectedWallId: null,
@@ -895,17 +984,25 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       );
     },
 
-    setFloorplanOpacity: (opacity) => {
+    setFloorplanOpacity: (opacity, recordHistory = true) => {
       commit(
         (p) =>
           p.floorplan
             ? { ...p, floorplan: { ...p.floorplan, opacity } }
             : p,
-        false
+        recordHistory,
+        'Opacità piantina'
       );
     },
 
-    updateFloorplanTransform: (patch, recordHistory = true) => {
+    updateFloorplanTransform: (patch, recordHistory = true, label) => {
+      const inferredLabel =
+        label ??
+        (patch.keystoneV !== undefined || patch.keystoneH !== undefined
+          ? 'Trapezio piantina'
+          : patch.rotation !== undefined
+            ? 'Ruota piantina'
+            : 'Sposta piantina');
       commit((p) => {
         if (!p.floorplan) return p;
         const fp = p.floorplan;
@@ -958,7 +1055,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
             keystoneH: Number(nextKeystoneH.toFixed(4)),
           },
         };
-      }, recordHistory);
+      }, recordHistory, inferredLabel);
     },
 
     nudgeFloorplanScale: (scaleMultiplier) => {
@@ -997,7 +1094,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
             isCalibrated: true,
           },
         };
-      });
+      }, true, 'Scala fine piantina');
     },
 
     alignFloorplanByTwoPoints: (src1Meters, dst1Meters, src2Meters, dst2Meters) => {
@@ -1052,7 +1149,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
             isCalibrated: true,
           },
         };
-      });
+      }, true, 'Allinea piantina (2 punti)');
 
       set({ activeTool: 'wall' });
       get().showToast(
@@ -1075,7 +1172,9 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
                 keystoneH: 0,
               },
             }
-          : p
+          : p,
+        true,
+        'Ripristina trasformazione piantina'
       );
       get().showToast('Posizione, rotazione e trapezio della piantina ripristinati', 'info');
     },
@@ -1168,7 +1267,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
             pointB: which === 'B' ? ptImagePx : p.calibration.pointB,
           },
         }),
-        false
+        true,
+        `Punto calibrazione ${which}`
       );
     },
 
@@ -1182,7 +1282,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
             pointB: null,
           },
         }),
-        false
+        true,
+        'Azzera punti calibrazione'
       );
     },
 
@@ -1256,7 +1357,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         thickness: thickness ?? state.defaultWallThickness,
         height: height ?? state.defaultWallHeight,
       };
-      commit((p) => ({ ...p, walls: [...p.walls, wall] }));
+      commit((p) => ({ ...p, walls: [...p.walls, wall] }), true, 'Traccia muro');
       return wall;
     },
 
@@ -1266,7 +1367,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           ...p,
           walls: p.walls.map((w) => (w.id === id ? { ...w, ...patch } : w)),
         }),
-        recordHistory
+        recordHistory,
+        'Modifica muro'
       );
     },
 
@@ -1278,7 +1380,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
             w.id === id ? { ...w, [endpoint]: { x: pos.x, y: pos.y } } : w
           ),
         }),
-        recordHistory
+        recordHistory,
+        'Sposta vertice muro'
       );
     },
 
@@ -1286,12 +1389,16 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       const target = get().project.walls.find((w) => w.id === id);
       if (!target) return;
       const nextDemolished = !target.demolished;
-      commit((p) => ({
-        ...p,
-        walls: p.walls.map((w) =>
-          w.id === id ? { ...w, demolished: nextDemolished } : w
-        ),
-      }));
+      commit(
+        (p) => ({
+          ...p,
+          walls: p.walls.map((w) =>
+            w.id === id ? { ...w, demolished: nextDemolished } : w
+          ),
+        }),
+        true,
+        nextDemolished ? 'Abbatti muro' : 'Ripristina muro'
+      );
       get().showToast(
         nextDemolished
           ? 'Muro abbattuto! Rimane tratteggiato in 2D e rimosso nel 3D.'
@@ -1376,12 +1483,16 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     },
 
     deleteWall: (id) => {
-      commit((p) => ({
-        ...p,
-        walls: p.walls.filter((w) => w.id !== id),
-        // Rimuove anche le aperture agganciate al muro eliminato
-        openings: p.openings.filter((o) => o.wallId !== id),
-      }));
+      commit(
+        (p) => ({
+          ...p,
+          walls: p.walls.filter((w) => w.id !== id),
+          // Rimuove anche le aperture agganciate al muro eliminato
+          openings: p.openings.filter((o) => o.wallId !== id),
+        }),
+        true,
+        'Elimina muro'
+      );
       set((s) => ({
         selectedWallId: s.selectedWallId === id ? null : s.selectedWallId,
       }));
@@ -1389,11 +1500,15 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
 
     clearAllWalls: () => {
       if (get().project.walls.length === 0) return;
-      commit((p) => ({
-        ...p,
-        walls: [],
-        openings: [],
-      }));
+      commit(
+        (p) => ({
+          ...p,
+          walls: [],
+          openings: [],
+        }),
+        true,
+        'Cancella tutti i muri'
+      );
       set({ selectedWallId: null, selectedOpeningId: null });
       get().showToast('Tutti i muri sono stati cancellati (piantina mantenuta)', 'info');
     },
@@ -1428,7 +1543,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         doorStyle,
         color: defaultColor,
       };
-      commit((p) => ({ ...p, openings: [...p.openings, opening] }));
+      commit((p) => ({ ...p, openings: [...p.openings, opening] }), true, 'Aggiungi apertura');
       set({ selectedOpeningId: opening.id });
       return opening;
     },
@@ -1439,7 +1554,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           ...p,
           openings: p.openings.map((o) => (o.id === id ? { ...o, ...patch } : o)),
         }),
-        recordHistory
+        recordHistory,
+        'Modifica apertura'
       );
     },
 
@@ -1452,16 +1568,20 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         id: generateId('open'),
         position: nextPos,
       };
-      commit((p) => ({ ...p, openings: [...p.openings, copy] }));
+      commit((p) => ({ ...p, openings: [...p.openings, copy] }), true, 'Duplica apertura');
       set({ selectedOpeningId: copy.id });
       get().showToast('Apertura duplicata', 'info');
     },
 
     deleteOpening: (id) => {
-      commit((p) => ({
-        ...p,
-        openings: p.openings.filter((o) => o.id !== id),
-      }));
+      commit(
+        (p) => ({
+          ...p,
+          openings: p.openings.filter((o) => o.id !== id),
+        }),
+        true,
+        'Elimina apertura'
+      );
       set((s) => ({
         selectedOpeningId: s.selectedOpeningId === id ? null : s.selectedOpeningId,
       }));
@@ -1496,7 +1616,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
             [roomId]: nextEntry,
           },
         };
-      }, recordHistory);
+      }, recordHistory, 'Finiture stanza');
     },
 
     applyFinishToAllRooms: (patch, rooms) => {
@@ -1637,7 +1757,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         }
       }
 
-      commit((p) => ({ ...p, furniture: [...p.furniture, ...added] }));
+      commit((p) => ({ ...p, furniture: [...p.furniture, ...added] }), true, `Aggiungi "${furn.name}"`);
       set({ selectedFurnitureIds: added.map((f) => f.id) });
       if (added.length > 1) {
         get().showToast(
@@ -1650,7 +1770,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
 
     addFurnitureBatch: (items, roomLabel) => {
       if (items.length === 0) return;
-      commit((p) => ({ ...p, furniture: [...p.furniture, ...items] }));
+      commit((p) => ({ ...p, furniture: [...p.furniture, ...items] }), true, 'Auto-arredamento stanza');
       set({
         selectedFurnitureIds: items.map((f) => f.id),
         autoFurnishMode: null,
@@ -1684,7 +1804,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           ...p,
           furniture: p.furniture.map((f) => (f.id === id ? { ...f, ...patch } : f)),
         }),
-        recordHistory
+        recordHistory,
+        'Modifica arredo'
       );
     },
 
@@ -1697,7 +1818,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
             return target ? { ...f, x: target.x, y: target.y } : f;
           }),
         }),
-        recordHistory
+        recordHistory,
+        'Sposta arredi'
       );
     },
 
@@ -1749,10 +1871,14 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     deleteFurnitureIds: (ids) => {
       if (ids.length === 0) return;
       const idSet = new Set(ids);
-      commit((p) => ({
-        ...p,
-        furniture: p.furniture.filter((f) => !idSet.has(f.id)),
-      }));
+      commit(
+        (p) => ({
+          ...p,
+          furniture: p.furniture.filter((f) => !idSet.has(f.id)),
+        }),
+        true,
+        ids.length === 1 ? 'Elimina arredo' : `Elimina ${ids.length} arredi`
+      );
       set((s) => ({
         selectedFurnitureIds: s.selectedFurnitureIds.filter((id) => !idSet.has(id)),
       }));
@@ -1783,7 +1909,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         x: f.x + 0.35,
         y: f.y + 0.35,
       }));
-      commit((p) => ({ ...p, furniture: [...p.furniture, ...pasted] }));
+      commit((p) => ({ ...p, furniture: [...p.furniture, ...pasted] }), true, 'Incolla arredo');
       set({ selectedFurnitureIds: pasted.map((f) => f.id) });
       get().showToast(
         pasted.length === 1
@@ -1817,25 +1943,50 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       }),
 
     // --- STEP 4: Impostazioni 3D ---
-    updateRenderSettings: (patch) => {
+    updateRenderSettings: (patch, recordHistory = true, label = 'Impostazioni 3D') => {
       commit(
         (p) => ({
           ...p,
           renderSettings: { ...p.renderSettings, ...patch },
         }),
-        false
+        recordHistory,
+        label
       );
     },
 
-    setCameraMode: (cameraMode) => get().updateRenderSettings({ cameraMode }),
-    setLevelViewMode3D: (levelViewMode3D) => get().updateRenderSettings({ levelViewMode3D }),
+    setCameraMode: (cameraMode) =>
+      get().updateRenderSettings({ cameraMode }, true, 'Vista camera 3D'),
+    setLevelViewMode3D: (levelViewMode3D) =>
+      get().updateRenderSettings({ levelViewMode3D }, true, 'Modalità livelli 3D'),
     setFloorTexture: (floorTexture) =>
-      get().updateRenderSettings({
-        floorTexture,
-        floorColor: DEFAULT_FLOOR_COLORS[floorTexture],
-      }),
-    setFloorColor: (floorColor) => get().updateRenderSettings({ floorColor }),
-    setWallColor: (wallColor) => get().updateRenderSettings({ wallColor }),
-    setTimeOfDay: (timeOfDay) => get().updateRenderSettings({ timeOfDay }),
+      get().updateRenderSettings(
+        {
+          floorTexture,
+          floorColor: DEFAULT_FLOOR_COLORS[floorTexture],
+        },
+        true,
+        'Materiale pavimento 3D'
+      ),
+    setFloorColor: (floorColor) =>
+      get().updateRenderSettings({ floorColor }, true, 'Colore pavimento 3D'),
+    setWallColor: (wallColor) =>
+      get().updateRenderSettings({ wallColor }, true, 'Colore pareti 3D'),
+    setTimeOfDay: (timeOfDay, recordHistory = true) =>
+      get().updateRenderSettings({ timeOfDay }, recordHistory, 'Ora del sole 3D'),
+
+    // --- STEP 5: Impostazioni Impianti & Vernice ---
+    updateMepSettings: (patch, recordHistory = true, label = 'Modifica impianti / vernice') => {
+      commit(
+        (p) => ({
+          ...p,
+          mepSettings: {
+            ...(p.mepSettings ?? {}),
+            ...patch,
+          },
+        }),
+        recordHistory,
+        label
+      );
+    },
   };
 });

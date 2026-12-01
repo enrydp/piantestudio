@@ -312,7 +312,8 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
                       max={1}
                       step={0.05}
                       value={project.floorplan.opacity}
-                      onChange={(e) => setFloorplanOpacity(Number(e.target.value))}
+                      onPointerDown={() => pushHistorySnapshot('Opacità piantina')}
+                      onChange={(e) => setFloorplanOpacity(Number(e.target.value), false)}
                       className="w-full accent-blue-600"
                     />
                   </div>
@@ -512,7 +513,7 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
                           max={35}
                           step={0.5}
                           value={Number(((project.floorplan.keystoneV ?? 0) * 100).toFixed(1))}
-                          onPointerDown={pushHistorySnapshot}
+                          onPointerDown={() => pushHistorySnapshot('Trapezio piantina')}
                           onChange={(e) =>
                             updateFloorplanTransform(
                               { keystoneV: Number(e.target.value) / 100 },
@@ -567,7 +568,7 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
                           max={35}
                           step={0.5}
                           value={Number(((project.floorplan.keystoneH ?? 0) * 100).toFixed(1))}
-                          onPointerDown={pushHistorySnapshot}
+                          onPointerDown={() => pushHistorySnapshot('Trapezio piantina')}
                           onChange={(e) =>
                             updateFloorplanTransform(
                               { keystoneH: Number(e.target.value) / 100 },
@@ -1045,7 +1046,8 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
                     max={1}
                     step={0.05}
                     value={project.floorplan.opacity}
-                    onChange={(e) => setFloorplanOpacity(Number(e.target.value))}
+                    onPointerDown={() => pushHistorySnapshot('Opacità piantina')}
+                    onChange={(e) => setFloorplanOpacity(Number(e.target.value), false)}
                     className="w-full accent-blue-600"
                   />
                 </div>
@@ -2120,7 +2122,8 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
                 max={20.5}
                 step={0.25}
                 value={project.renderSettings.timeOfDay}
-                onChange={(e) => setTimeOfDay(Number(e.target.value))}
+                onPointerDown={() => pushHistorySnapshot('Ora del sole 3D')}
+                onChange={(e) => setTimeOfDay(Number(e.target.value), false)}
                 className="w-full accent-amber-500"
               />
               <div className="flex justify-between text-[10px] text-slate-400">

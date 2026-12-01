@@ -60,7 +60,9 @@ export const SaveProjectModal: React.FC = () => {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const finalName = nameDraft.trim() || 'Progetto';
-    setProjectName(finalName);
+    if (finalName !== project.name) {
+      setProjectName(finalName, true);
+    }
     const data = exportProjectJson();
     const fileName = buildProjectFileName(finalName, 'piantestudio.json', undefined, new Date());
     downloadTextFile(data, fileName, 'application/json');
