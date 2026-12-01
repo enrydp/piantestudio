@@ -30,6 +30,8 @@ import { getRoomDisplayName, resolveRoomFinish } from '../utils/floorFinishes';
 import { captureHighResPng, exportSceneToGlb } from '../utils/export3d';
 import { buildProjectFileName } from '../utils/projectFile';
 import { RoomMesh3D, type StairCutout2D } from './RoomMesh3D';
+import type { EffectiveRoofRenderMode } from './RoofMesh3D';
+import { getRoofFootprintBounds, getRoofInteriorHeightAt } from '../utils/roof';
 import { FurnitureMesh3D } from './FurnitureMesh3D';
 import { SceneStylizer, stripStylizedOutlinesForExport } from './SceneStylizer';
 import {
@@ -37,7 +39,7 @@ import {
   PhotographicFinishShader,
   getPostProcessPresetConfig,
 } from './postProcessing';
-import type { CameraMode3D, RenderStylePreset } from '../types/project';
+import type { CameraMode3D, RenderStylePreset, Wall } from '../types/project';
 
 export interface Scene3DHandle {
   exportPng: () => void;
@@ -511,10 +513,13 @@ const SceneContent: React.FC<{
     [isMultiLevelStacked, orderedLevels, walls]
   );
 
-  // Calcola i livelli visibili nel 3D (con quota verticale e fori scale dal piano sottostante)
+  // Calcola i livelli visibili nel 3D (con quota verticale, configurazione tetto e fori scale dal piano sottostante)
   const renderLevels = useMemo(() => {
     const isStair = (gt: string) =>
-      gt === 'stairs_straight' || gt === 'stairs_l' || gt === 'stairs_u';
+      gt === 'stairs_straight' ||
+      gt === 'stairs_l' ||
+      gt === 'stairs_u' ||
+      gt === 'stairs_retractable';
 
     if (activeRoom) {
       const clipped = clipWallsAndOpeningsForRoom(walls, openings, activeRoom);
@@ -529,6 +534,8 @@ const SceneContent: React.FC<{
           furniture: furniture.filter((f) => furnSet.has(f.id)),
           rooms: [activeRoom],
           roomFinishes: project.roomFinishes,
+          roof: project.roof,
+          fallbackRoofWalls: undefined as Wall[] | undefined,
           activeRoomFinish: resolvedActive,
           yOffset: 0,
           slabThickness: 0.04,
@@ -551,6 +558,14 @@ const SceneContent: React.FC<{
           furniture,
           rooms: detectedRooms,
           roomFinishes: project.roomFinishes,
+          roof: project.roof ?? activeLvl?.roof,
+          fallbackRoofWalls: (() => {
+            if (walls.some((w) => !w.demolished)) return undefined;
+            const below = [...orderedLevels]
+              .filter((l) => l.id !== activeLvl?.id && l.walls.some((w) => !w.demolished))
+              .sort((a, b) => b.order - a.order)[0];
+            return below?.walls;
+          })(),
           activeRoomFinish: undefined,
           yOffset: 0,
           slabThickness: 0.04,
@@ -577,6 +592,13 @@ const SceneContent: React.FC<{
         : [];
       const explodedGap = levelViewMode === 'exploded' ? idx * 1.45 : 0;
       const lvlRooms = detectRooms(lvl.walls, lvl.furniture);
+      const fallbackWalls =
+        lvl.walls.some((w) => !w.demolished)
+          ? undefined
+          : orderedLevels
+              .slice(0, idx)
+              .reverse()
+              .find((l) => l.walls.some((w) => !w.demolished))?.walls;
       return {
         id: lvl.id,
         name: lvl.name,
@@ -585,6 +607,8 @@ const SceneContent: React.FC<{
         furniture: lvl.furniture,
         rooms: lvlRooms,
         roomFinishes: lvl.roomFinishes,
+        roof: lvl.roof,
+        fallbackRoofWalls: fallbackWalls,
         activeRoomFinish: undefined,
         yOffset: lvl.elevationY - lowestElev + explodedGap,
         slabThickness: idx === 0 ? 0.04 : lvl.slabThickness || 0.25,
@@ -599,6 +623,7 @@ const SceneContent: React.FC<{
     orderedLevels,
     project.activeLevelId,
     project.roomFinishes,
+    project.roof,
     walls,
     openings,
     furniture,
@@ -643,35 +668,66 @@ const SceneContent: React.FC<{
   // Frustum ombre adattato alle dimensioni reali della scena: texel 3× più nitidi sui mobili!
   const shadowHalf = Math.min(28, Math.max(6.5, visibleData.sceneRadius * 1.08));
 
-  // Tetto visibile solo in prima persona per stanze interne (mai per giardino aperto)
-  const isGardenView = activeRoom?.kind === 'giardino';
+  // Tetto piano visibile solo in prima persona per stanze interne (mai per giardino/terrazzo aperto)
+  const isGardenView = activeRoom?.kind === 'giardino' || activeRoom?.kind === 'terrazzo';
   const showRoof = renderSettings.cameraMode === 'first_person' && !isGardenView;
+
+  // Modalità effettiva di visualizzazione del tetto a falde (sottotetto/mansarda)
+  const roofViewMode = renderSettings.roofViewMode3D ?? 'auto';
+  const effectiveRoofMode: EffectiveRoofRenderMode = isGardenView
+    ? 'hidden'
+    : roofViewMode === 'solid'
+      ? 'solid'
+      : roofViewMode === 'translucent'
+        ? 'translucent'
+        : roofViewMode === 'hidden'
+          ? 'hidden'
+          : renderSettings.cameraMode === 'top'
+            ? 'hidden'
+            : renderSettings.cameraMode === 'dollhouse'
+              ? 'translucent'
+              : 'solid';
 
   // Calcola punti luce interni (su tutti i piani visibili, max 8 per fluidità WebGL)
   const roomLights = useMemo(() => {
     if (!interiorLightsOn) return [];
     if (!isMultiLevelStacked) {
       const targetRooms = (activeRoom ? [activeRoom] : detectedRooms)
-        .filter((rm) => rm.kind !== 'giardino')
+        .filter((rm) => rm.kind !== 'giardino' && rm.kind !== 'terrazzo')
         .slice(0, 6);
       const wallH = walls.reduce((m, w) => Math.max(m, w.height), 2.7);
-      return targetRooms.map((rm) => ({
-        id: rm.id,
-        x: rm.bounds.centerX - visibleData.centerX,
-        y: Math.max(2.1, wallH - 0.28),
-        z: rm.bounds.centerY - visibleData.centerZ,
-        radius: Math.max(4.5, Math.hypot(rm.bounds.width, rm.bounds.height) * 0.95),
-      }));
+      const roof = project.roof;
+      const rBounds = roof?.enabled ? getRoofFootprintBounds(walls) : undefined;
+      return targetRooms.map((rm) => {
+        const localCeil =
+          roof?.enabled && rBounds
+            ? getRoofInteriorHeightAt(rm.bounds.centerX, rm.bounds.centerY, roof, rBounds)
+            : wallH;
+        return {
+          id: rm.id,
+          x: rm.bounds.centerX - visibleData.centerX,
+          y: Math.max(1.4, localCeil - 0.28),
+          z: rm.bounds.centerY - visibleData.centerZ,
+          radius: Math.max(4.5, Math.hypot(rm.bounds.width, rm.bounds.height) * 0.95),
+        };
+      });
     }
     const lights: Array<{ id: string; x: number; y: number; z: number; radius: number }> = [];
     for (const lvl of renderLevels) {
-      const lvlRooms = detectRooms(lvl.walls, lvl.furniture).filter((r) => r.kind !== 'giardino');
+      const lvlRooms = detectRooms(lvl.walls, lvl.furniture).filter(
+        (r) => r.kind !== 'giardino' && r.kind !== 'terrazzo'
+      );
       const wallH = lvl.walls.reduce((m, w) => Math.max(m, w.height), 2.7);
+      const rBounds = lvl.roof?.enabled ? getRoofFootprintBounds(lvl.walls) : undefined;
       for (const rm of lvlRooms) {
+        const localCeil =
+          lvl.roof?.enabled && rBounds
+            ? getRoofInteriorHeightAt(rm.bounds.centerX, rm.bounds.centerY, lvl.roof, rBounds)
+            : wallH;
         lights.push({
           id: `${lvl.id}_${rm.id}`,
           x: rm.bounds.centerX - visibleData.centerX,
-          y: lvl.yOffset + Math.max(2.1, wallH - 0.28),
+          y: lvl.yOffset + Math.max(1.4, localCeil - 0.28),
           z: rm.bounds.centerY - visibleData.centerZ,
           radius: Math.max(4.5, Math.hypot(rm.bounds.width, rm.bounds.height) * 0.95),
         });
@@ -685,6 +741,7 @@ const SceneContent: React.FC<{
     activeRoom,
     detectedRooms,
     walls,
+    project.roof,
     renderLevels,
     visibleData.centerX,
     visibleData.centerZ,
@@ -739,10 +796,10 @@ const SceneContent: React.FC<{
 
   // Versione sintetica della scena per aggiornare la stilizzazione Cartoon/Schizzo quando cambia layout o finiture
   const finishesSig = useMemo(
-    () => JSON.stringify(project.roomFinishes ?? {}),
-    [project.roomFinishes]
+    () => JSON.stringify({ f: project.roomFinishes ?? {}, r: project.roof ?? null }),
+    [project.roomFinishes, project.roof]
   );
-  const stylizerVersion = `${contactKey}_${renderSettings.floorTexture}_${renderSettings.floorColor ?? ''}_${renderSettings.wallColor}_${finishesSig}_${showRoof}_${showBaseboards}_${visibleData.totalOpeningsCount}`;
+  const stylizerVersion = `${contactKey}_${renderSettings.floorTexture}_${renderSettings.floorColor ?? ''}_${renderSettings.wallColor}_${finishesSig}_${showRoof}_${effectiveRoofMode}_${showBaseboards}_${visibleData.totalOpeningsCount}`;
 
   return (
     <>
@@ -868,6 +925,9 @@ const SceneContent: React.FC<{
               roomFinishes={lvl.roomFinishes}
               activeRoomFinish={lvl.activeRoomFinish}
               showRoof={showRoof && idx === renderLevels.length - 1}
+              roof={lvl.roof}
+              roofRenderMode={effectiveRoofMode}
+              fallbackRoofWalls={lvl.fallbackRoofWalls}
               showBaseboards={showBaseboards && !isGardenView}
               showDemolishedWalls={!activeRoom && Boolean(renderSettings.showDemolishedWalls3D)}
               centerX={visibleData.centerX}
@@ -956,7 +1016,10 @@ export const Scene3D = forwardRef<Scene3DHandle, Scene3DProps>(({ paused = false
     exportPng: () => {
       const ctx = threeCtxRef.current;
       if (!ctx) return;
-      const suffix = activeRoom ? `${activeRoom.name}-render-3d` : 'render-3d';
+      const roomLabel = activeRoom
+        ? getRoomDisplayName(activeRoom, project.roomFinishes, project.renderSettings)
+        : null;
+      const suffix = roomLabel ? `${roomLabel}-render-3d` : 'render-3d';
       const fileName = buildProjectFileName(project.name || 'piantestudio', 'png', suffix);
       captureHighResPng(
         ctx.gl,
@@ -969,7 +1032,10 @@ export const Scene3D = forwardRef<Scene3DHandle, Scene3DProps>(({ paused = false
     },
     exportGlb: async () => {
       if (!exportGroupRef.current) return;
-      const suffix = activeRoom ? `${activeRoom.name}-modello-3d` : 'modello-3d';
+      const roomLabel = activeRoom
+        ? getRoomDisplayName(activeRoom, project.roomFinishes, project.renderSettings)
+        : null;
+      const suffix = roomLabel ? `${roomLabel}-modello-3d` : 'modello-3d';
       const fileName = buildProjectFileName(project.name || 'piantestudio', 'glb', suffix);
       const restore = stripStylizedOutlinesForExport(exportGroupRef.current);
       try {
@@ -1092,7 +1158,11 @@ export const Scene3D = forwardRef<Scene3DHandle, Scene3DProps>(({ paused = false
         <span>Sole {hourStr}</span>
       </div>
 
-      {project.walls.length === 0 && (
+      {project.walls.length === 0 &&
+        !(
+          (project.renderSettings.levelViewMode3D ?? 'all') !== 'active' &&
+          (project.levels ?? []).some((l) => l.walls.length > 0)
+        ) && (
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
           <div className="px-5 py-4 rounded-2xl bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 shadow-lg text-center max-w-sm">
             <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">

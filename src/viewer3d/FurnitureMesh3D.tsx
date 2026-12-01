@@ -1926,6 +1926,60 @@ const ProceduralFurniture: React.FC<{
       );
     }
 
+    case 'stairs_retractable': {
+      const steps = 11;
+      const ladderW = Math.max(0.38, w * 0.68);
+      const runZ = Math.max(0.7, d * 0.92);
+      const slopeLen = Math.hypot(runZ, h);
+      const pitchAngle = Math.atan2(runZ, h);
+      const railH = 0.08;
+      const railT = 0.032;
+      return (
+        <group>
+          {/* Botola / cassonetto a soffitto */}
+          <mesh position={[0, h - 0.05, -d * 0.06]} castShadow receiveShadow>
+            <boxGeometry args={[w, 0.12, d * 0.92]} />
+            <meshStandardMaterial color="#e2e8f0" roughness={0.6} />
+          </mesh>
+          {/* Rampa inclinata retrattile (montanti + gradini) */}
+          <group position={[0, h / 2, 0]} rotation={[pitchAngle, 0, 0]}>
+            {[-1, 1].map((side) => (
+              <mesh
+                key={`ret_rail_${side}`}
+                position={[side * (ladderW / 2), 0, 0]}
+                castShadow
+                receiveShadow
+              >
+                <boxGeometry args={[railT, slopeLen, railH]} />
+                {mainMat}
+              </mesh>
+            ))}
+            {Array.from({ length: steps }).map((_, i) => {
+              const frac = (i + 0.5) / steps - 0.5;
+              const yPos = frac * slopeLen;
+              return (
+                <mesh
+                  key={`ret_step_${i}`}
+                  position={[0, yPos, 0]}
+                  rotation={[-pitchAngle, 0, 0]}
+                  castShadow
+                  receiveShadow
+                >
+                  <boxGeometry args={[ladderW - railT, 0.028, 0.11]} />
+                  {mainMat}
+                </mesh>
+              );
+            })}
+            {/* Corrimano laterale metallico rosso/antracite */}
+            <mesh position={[ladderW / 2 + 0.03, 0.15, -0.09]} castShadow>
+              <boxGeometry args={[0.022, slopeLen * 0.62, 0.022]} />
+              <meshStandardMaterial color="#475569" roughness={0.35} metalness={0.65} />
+            </mesh>
+          </group>
+        </group>
+      );
+    }
+
     case 'garden_lawn': {
       return <GardenLawn3D w={w} d={d} h={h} color={color} />;
     }

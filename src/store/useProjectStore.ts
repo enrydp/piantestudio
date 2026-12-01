@@ -25,6 +25,9 @@ import type {
   Point2D,
   ProjectData,
   RenderSettings,
+  RoofConfig,
+  RoofSkylight,
+  RoofViewMode3D,
   RoomFinish,
   Wall,
   WizardStep,
@@ -45,6 +48,12 @@ import {
 } from '../utils/levels';
 import { DEFAULT_FLOOR_COLORS } from '../utils/proceduralTextures';
 import { FLOOR_TYPE_MAP, getDefaultRoomFinish } from '../utils/floorFinishes';
+import { cloneRoofConfig, createDefaultRoofConfig } from '../utils/roof';
+import {
+  persistProjectToStorage,
+  readInitialProjectFromLocalStorage,
+  readProjectFromIndexedDb,
+} from '../utils/projectStorage';
 import type { AutoRoomType } from '../utils/autoFurnish';
 
 const CHAIR_CATALOG_ITEM = (rawCatalog as FurnitureCatalogItem[]).find(
@@ -54,7 +63,6 @@ const GARDEN_CHAIR_CATALOG_ITEM = (rawCatalog as FurnitureCatalogItem[]).find(
   (c) => c.tipoGeometria === 'garden_chair'
 );
 
-const STORAGE_KEY = 'piantestudio_project_v1';
 const THEME_KEY = 'piantestudio_theme_v1';
 const MAX_HISTORY = 120;
 
@@ -74,6 +82,7 @@ export const DEFAULT_RENDER_SETTINGS: RenderSettings = {
   timeOfDay: 11.5,
   cameraMode: 'dollhouse',
   levelViewMode3D: 'all',
+  roofViewMode3D: 'auto',
   floorTexture: 'parquet',
   floorColor: DEFAULT_FLOOR_COLORS.parquet,
   floorElementWidthCm: 15,
@@ -147,6 +156,7 @@ function cloneProject(p: ProjectData): ProjectData {
     openings: normalized.openings.map((o) => ({ ...o })),
     furniture: normalized.furniture.map((f) => ({ ...f })),
     roomFinishes: clonedFinishes,
+    roof: cloneRoofConfig(normalized.roof),
     renderSettings: { ...normalized.renderSettings },
     mepSettings: normalized.mepSettings
       ? {
@@ -165,70 +175,80 @@ function cloneProject(p: ProjectData): ProjectData {
   };
 }
 
-let persistTimer: number | null = null;
+function normalizeLoadedProject(parsed: Partial<ProjectData>): ProjectData {
+  const hasLevels = Array.isArray(parsed.levels) && parsed.levels.length > 0;
+  const activeLvlFromParsed = hasLevels
+    ? parsed.levels!.find((l) => l.id === parsed.activeLevelId) ?? parsed.levels![0]
+    : undefined;
+
+  const merged: ProjectData = {
+    ...createEmptyProject(),
+    ...parsed,
+    floorplan: parsed.floorplan ?? activeLvlFromParsed?.floorplan ?? null,
+    calibration: {
+      ...DEFAULT_CALIBRATION,
+      ...(activeLvlFromParsed?.calibration ?? {}),
+      ...(parsed.calibration ?? {}),
+    },
+    renderSettings: { ...DEFAULT_RENDER_SETTINGS, ...(parsed.renderSettings ?? {}) },
+    walls: Array.isArray(parsed.walls)
+      ? parsed.walls
+      : Array.isArray(activeLvlFromParsed?.walls)
+        ? activeLvlFromParsed!.walls
+        : [],
+    openings: Array.isArray(parsed.openings)
+      ? parsed.openings
+      : Array.isArray(activeLvlFromParsed?.openings)
+        ? activeLvlFromParsed!.openings
+        : [],
+    furniture: Array.isArray(parsed.furniture)
+      ? parsed.furniture
+      : Array.isArray(activeLvlFromParsed?.furniture)
+        ? activeLvlFromParsed!.furniture
+        : [],
+    roomFinishes:
+      parsed.roomFinishes && typeof parsed.roomFinishes === 'object'
+        ? parsed.roomFinishes
+        : activeLvlFromParsed?.roomFinishes ?? {},
+    roof: cloneRoofConfig(parsed.roof ?? activeLvlFromParsed?.roof),
+    levels: hasLevels ? parsed.levels : undefined,
+    activeLevelId: typeof parsed.activeLevelId === 'string' ? parsed.activeLevelId : undefined,
+  };
+  const normalized = ensureProjectLevels(merged);
+  const active =
+    normalized.levels?.find((l) => l.id === normalized.activeLevelId) ?? normalized.levels?.[0];
+  if (active) {
+    return {
+      ...normalized,
+      floorplan: active.floorplan,
+      calibration: { ...DEFAULT_CALIBRATION, ...active.calibration },
+      walls: active.walls,
+      openings: active.openings,
+      furniture: active.furniture,
+      roomFinishes: active.roomFinishes ?? {},
+      roof: cloneRoofConfig(active.roof),
+    };
+  }
+  return normalized;
+}
+
+const initialLocalStorageSnapshot = readInitialProjectFromLocalStorage();
+let userMutatedSinceBoot = false;
 
 function loadFromStorage(): ProjectData {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createEmptyProject();
-    const parsed = JSON.parse(raw) as Partial<ProjectData>;
-    const merged: ProjectData = {
-      ...createEmptyProject(),
-      ...parsed,
-      calibration: { ...DEFAULT_CALIBRATION, ...(parsed.calibration ?? {}) },
-      renderSettings: { ...DEFAULT_RENDER_SETTINGS, ...(parsed.renderSettings ?? {}) },
-      walls: Array.isArray(parsed.walls) ? parsed.walls : [],
-      openings: Array.isArray(parsed.openings) ? parsed.openings : [],
-      furniture: Array.isArray(parsed.furniture) ? parsed.furniture : [],
-      roomFinishes:
-        parsed.roomFinishes && typeof parsed.roomFinishes === 'object'
-          ? parsed.roomFinishes
-          : {},
-      levels: Array.isArray(parsed.levels) && parsed.levels.length > 0 ? parsed.levels : undefined,
-      activeLevelId: typeof parsed.activeLevelId === 'string' ? parsed.activeLevelId : undefined,
-    };
-    const normalized = ensureProjectLevels(merged);
-    const active =
-      normalized.levels?.find((l) => l.id === normalized.activeLevelId) ?? normalized.levels?.[0];
-    if (active) {
-      return {
-        ...normalized,
-        floorplan: active.floorplan,
-        calibration: { ...DEFAULT_CALIBRATION, ...active.calibration },
-        walls: active.walls,
-        openings: active.openings,
-        furniture: active.furniture,
-        roomFinishes: active.roomFinishes ?? {},
-      };
+    if (!initialLocalStorageSnapshot.rawProject) {
+      return createEmptyProject();
     }
-    return normalized;
+    return normalizeLoadedProject(initialLocalStorageSnapshot.rawProject);
   } catch {
     return createEmptyProject();
   }
 }
 
-function persistToStorage(project: ProjectData): void {
-  if (persistTimer !== null) {
-    window.clearTimeout(persistTimer);
-  }
-  persistTimer = window.setTimeout(() => {
-    persistTimer = null;
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(project));
-    } catch {
-      // Se l'immagine è molto grande per localStorage, salva almeno la geometria senza dataUrl
-      try {
-        const slim: ProjectData = {
-          ...project,
-          floorplan: null,
-          levels: project.levels?.map((l) => ({ ...l, floorplan: null })),
-        };
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(slim));
-      } catch {
-        // Ignora errori quota localStorage
-      }
-    }
-  }, 250);
+function persistToStorage(project: ProjectData, immediate = false): void {
+  userMutatedSinceBoot = true;
+  persistProjectToStorage(project, immediate);
 }
 
 function loadTheme(): 'light' | 'dark' {
@@ -282,6 +302,7 @@ interface ProjectStore {
   // Selezione e Clipboard
   selectedWallId: string | null;
   selectedOpeningId: string | null;
+  selectedSkylightId: string | null;
   selectedFurnitureIds: string[];
   clipboardFurniture: Furniture[];
 
@@ -321,13 +342,19 @@ interface ProjectStore {
   showToast: (text: string, type?: ToastMessage['type']) => void;
   clearToast: () => void;
 
-  // Gestione Multi-Piano (Livelli)
+  // Gestione Multi-Piano (Livelli) e Sottotetto / Mansarda
   setActiveLevel: (levelId: string) => void;
-  addLevel: (position: 'above' | 'below', copyWalls?: boolean) => void;
+  addLevel: (position: 'above' | 'below' | 'attic', copyWalls?: boolean) => void;
   renameLevel: (levelId: string, name: string) => void;
   updateLevelMeta: (levelId: string, patch: { floorHeight?: number; slabThickness?: number }) => void;
   copyWallsFromReferenceLevel: () => void;
   deleteLevel: (levelId: string) => void;
+  toggleActiveLevelRoof: (enabled?: boolean) => void;
+  updateRoofConfig: (patch: Partial<RoofConfig>, recordHistory?: boolean) => void;
+  addSkylight: (x: number, y: number, width?: number, height?: number) => RoofSkylight;
+  updateSkylight: (id: string, patch: Partial<RoofSkylight>, recordHistory?: boolean) => void;
+  deleteSkylight: (id: string) => void;
+  selectSkylight: (id: string | null) => void;
 
   // Azioni Progetto & Cronologia
   setProjectName: (name: string, recordHistory?: boolean) => void;
@@ -427,6 +454,7 @@ interface ProjectStore {
   ) => void;
   setCameraMode: (mode: CameraMode3D) => void;
   setLevelViewMode3D: (mode: LevelViewMode3D) => void;
+  setRoofViewMode3D: (mode: RoofViewMode3D) => void;
   setFloorTexture: (tex: FloorTextureType) => void;
   setFloorColor: (color: string) => void;
   setWallColor: (color: string) => void;
@@ -451,7 +479,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
   ) => {
     set((state) => {
       const nextProject = ensureProjectLevels(updater(state.project));
-      persistToStorage(nextProject);
+      persistToStorage(nextProject, recordHistory);
       if (!recordHistory) {
         return { project: nextProject };
       }
@@ -492,6 +520,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
 
     selectedWallId: null,
     selectedOpeningId: null,
+    selectedSkylightId: null,
     selectedFurnitureIds: [],
     clipboardFurniture: [],
 
@@ -574,12 +603,14 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         openings: target.openings,
         furniture: target.furniture,
         roomFinishes: target.roomFinishes ?? {},
+        roof: cloneRoofConfig(target.roof),
       };
-      persistToStorage(next);
+      persistToStorage(next, true);
       set({
         project: next,
         selectedWallId: null,
         selectedOpeningId: null,
+        selectedSkylightId: null,
         selectedFurnitureIds: [],
         selectedRoomId2D: null,
         selectedRoomId3D: null,
@@ -591,14 +622,22 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       const current = ensureProjectLevels(get().project);
       const levels = current.levels ?? [];
       const orders = levels.map((l) => l.order);
+      const isAttic = position === 'attic';
       const nextOrder =
-        position === 'above' ? Math.max(...orders, 0) + 1 : Math.min(...orders, 0) - 1;
+        position === 'below' ? Math.min(...orders, 0) - 1 : Math.max(...orders, 0) + 1;
       const newId = generateId('lvl');
-      const newName = defaultLevelName(nextOrder);
+      const newName = isAttic ? 'Sottotetto' : defaultLevelName(nextOrder);
       const active = levels.find((l) => l.id === current.activeLevelId) ?? levels[0];
+      const shouldCopyWalls = copyWalls || isAttic;
+      const wallSourceLevel =
+        active && active.walls.some((w) => !w.demolished)
+          ? active
+          : [...levels]
+              .sort((a, b) => b.order - a.order)
+              .find((l) => l.walls.some((w) => !w.demolished)) ?? active;
       const copiedWalls =
-        copyWalls && active
-          ? active.walls
+        shouldCopyWalls && wallSourceLevel
+          ? wallSourceLevel.walls
               .filter((w) => !w.demolished)
               .map((w) => ({
                 ...w,
@@ -608,12 +647,15 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
               }))
           : [];
 
+      const initialRoof = isAttic ? createDefaultRoofConfig(true) : undefined;
+
       const newLevel: FloorLevel = {
         id: newId,
         name: newName,
         order: nextOrder,
-        floorHeight: get().defaultWallHeight,
+        floorHeight: isAttic ? 3.1 : get().defaultWallHeight,
         slabThickness: 0.25,
+        roof: initialRoof,
         floorplan: null,
         calibration: {
           ...DEFAULT_CALIBRATION,
@@ -639,6 +681,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
             openings: [],
             furniture: [],
             roomFinishes: {},
+            roof: cloneRoofConfig(initialRoof),
           };
         },
         true,
@@ -647,16 +690,156 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       set({
         selectedWallId: null,
         selectedOpeningId: null,
+        selectedSkylightId: null,
         selectedFurnitureIds: [],
         selectedRoomId2D: null,
         selectedRoomId3D: null,
         showGhostLevel: true,
       });
       get().showToast(
-        `Creato "${newName}"! Usa "Ghost piano" o "Copia muri" per allinearlo al piano adiacente.`,
+        isAttic
+          ? 'Creato "Sottotetto" mansardato! Configura falde, altezze e lucernari Velux dal pannello destro.'
+          : `Creato "${newName}"! Usa "Ghost piano" o "Copia muri" per allinearlo al piano adiacente.`,
         'success'
       );
     },
+
+    toggleActiveLevelRoof: (enabled) => {
+      const prev = get().project.roof;
+      const nextEnabled = enabled !== undefined ? enabled : !(prev?.enabled ?? false);
+      const nextRoof: RoofConfig = prev
+        ? { ...cloneRoofConfig(prev)!, enabled: nextEnabled }
+        : createDefaultRoofConfig(nextEnabled);
+      commit(
+        (p) => ({
+          ...p,
+          roof: nextRoof,
+        }),
+        true,
+        nextEnabled ? 'Attiva sottotetto / tetto a falde' : 'Disattiva tetto a falde'
+      );
+      if (!nextEnabled) {
+        set({ selectedSkylightId: null });
+      }
+      get().showToast(
+        nextEnabled
+          ? 'Modalità Sottotetto attivata: i muri si adattano alle falde in 3D e le quote appaiono in 2D!'
+          : 'Tetto a falde disattivato su questo piano',
+        nextEnabled ? 'success' : 'info'
+      );
+    },
+
+    updateRoofConfig: (patch, recordHistory = true) => {
+      commit(
+        (p) => {
+          const base = p.roof ? cloneRoofConfig(p.roof)! : createDefaultRoofConfig(true);
+          const merged: RoofConfig = {
+            ...base,
+            ...patch,
+          };
+          // Mantieni coerenza tra gronde (1ª e 2ª falda), colmo, sporgenza, spessore e soglia abitabilità
+          merged.eaveHeight = Math.max(0, Math.min(4.5, merged.eaveHeight));
+          if (merged.eaveHeightSecond !== undefined) {
+            merged.eaveHeightSecond = Math.max(0, Math.min(4.5, merged.eaveHeightSecond));
+          }
+          const maxEave = Math.max(merged.eaveHeight, merged.eaveHeightSecond ?? merged.eaveHeight);
+          merged.ridgeHeight = Math.max(maxEave, Math.min(6.5, merged.ridgeHeight));
+          merged.overhang = Math.max(0, Math.min(1.5, merged.overhang));
+          merged.thickness = Math.max(0.1, Math.min(0.6, merged.thickness ?? 0.24));
+          merged.habitableMinHeight = Math.max(
+            0.8,
+            Math.min(2.2, merged.habitableMinHeight ?? 1.5)
+          );
+          merged.ridgePosition = Math.max(0.15, Math.min(0.85, merged.ridgePosition ?? 0.5));
+          return {
+            ...p,
+            roof: merged,
+          };
+        },
+        recordHistory,
+        'Modifica parametri tetto'
+      );
+    },
+
+    addSkylight: (x, y, width = 0.78, height = 1.18) => {
+      const sk: RoofSkylight = {
+        id: generateId('sky'),
+        x: Number(x.toFixed(3)),
+        y: Number(y.toFixed(3)),
+        width: Number(width.toFixed(2)),
+        height: Number(height.toFixed(2)),
+        color: '#334155',
+      };
+      commit(
+        (p) => {
+          const base = p.roof ? cloneRoofConfig(p.roof)! : createDefaultRoofConfig(true);
+          return {
+            ...p,
+            roof: {
+              ...base,
+              enabled: true,
+              skylights: [...(base.skylights ?? []), sk],
+            },
+          };
+        },
+        true,
+        'Aggiungi lucernario (Velux)'
+      );
+      set({
+        selectedSkylightId: sk.id,
+        selectedOpeningId: null,
+        selectedWallId: null,
+        selectedFurnitureIds: [],
+      });
+      return sk;
+    },
+
+    updateSkylight: (id, patch, recordHistory = true) => {
+      commit(
+        (p) => {
+          if (!p.roof) return p;
+          return {
+            ...p,
+            roof: {
+              ...p.roof,
+              skylights: (p.roof.skylights ?? []).map((s) =>
+                s.id === id ? { ...s, ...patch } : s
+              ),
+            },
+          };
+        },
+        recordHistory,
+        'Modifica lucernario'
+      );
+    },
+
+    deleteSkylight: (id) => {
+      commit(
+        (p) => {
+          if (!p.roof) return p;
+          return {
+            ...p,
+            roof: {
+              ...p.roof,
+              skylights: (p.roof.skylights ?? []).filter((s) => s.id !== id),
+            },
+          };
+        },
+        true,
+        'Elimina lucernario'
+      );
+      set((s) => ({
+        selectedSkylightId: s.selectedSkylightId === id ? null : s.selectedSkylightId,
+      }));
+    },
+
+    selectSkylight: (selectedSkylightId) =>
+      set({
+        selectedSkylightId,
+        selectedOpeningId: null,
+        selectedWallId: null,
+        selectedFurnitureIds: [],
+      }),
 
     renameLevel: (levelId, name) => {
       const clean = name.trim();
@@ -747,6 +930,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
             openings: fallback.openings,
             furniture: fallback.furniture,
             roomFinishes: fallback.roomFinishes ?? {},
+            roof: cloneRoofConfig(fallback.roof),
           };
         },
         true,
@@ -755,6 +939,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       set({
         selectedWallId: null,
         selectedOpeningId: null,
+        selectedSkylightId: null,
         selectedFurnitureIds: [],
         selectedRoomId2D: null,
         selectedRoomId3D: null,
@@ -783,7 +968,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         { project: cloneProject(state.project), label: entry.label },
         ...state.future,
       ].slice(0, MAX_HISTORY);
-      persistToStorage(entry.project);
+      persistToStorage(entry.project, true);
       set({
         project: entry.project,
         past: nextPast,
@@ -807,7 +992,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         ...state.past,
         { project: cloneProject(state.project), label: entry.label },
       ].slice(-MAX_HISTORY);
-      persistToStorage(entry.project);
+      persistToStorage(entry.project, true);
       set({
         project: entry.project,
         past: nextPast,
@@ -848,46 +1033,19 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         if (!parsed || (!Array.isArray(parsed.walls) && !Array.isArray(parsed.levels))) {
           throw new Error('Formato file progetto non valido.');
         }
-        const rawMerged: ProjectData = {
-          ...createEmptyProject(),
-          ...parsed,
-          calibration: { ...DEFAULT_CALIBRATION, ...(parsed.calibration ?? {}) },
-          renderSettings: { ...DEFAULT_RENDER_SETTINGS, ...(parsed.renderSettings ?? {}) },
-          walls: Array.isArray(parsed.walls) ? parsed.walls : [],
-          openings: Array.isArray(parsed.openings) ? parsed.openings : [],
-          furniture: Array.isArray(parsed.furniture) ? parsed.furniture : [],
-          roomFinishes:
-            parsed.roomFinishes && typeof parsed.roomFinishes === 'object'
-              ? parsed.roomFinishes
-              : {},
-          levels: Array.isArray(parsed.levels) && parsed.levels.length > 0 ? parsed.levels : undefined,
-          activeLevelId: typeof parsed.activeLevelId === 'string' ? parsed.activeLevelId : undefined,
-        };
-        const normalized = ensureProjectLevels(rawMerged);
-        const active =
-          normalized.levels?.find((l) => l.id === normalized.activeLevelId) ?? normalized.levels?.[0];
-        const merged: ProjectData = active
-          ? {
-              ...normalized,
-              floorplan: active.floorplan,
-              calibration: { ...DEFAULT_CALIBRATION, ...active.calibration },
-              walls: active.walls,
-              openings: active.openings,
-              furniture: active.furniture,
-              roomFinishes: active.roomFinishes ?? {},
-            }
-          : normalized;
+        const merged = normalizeLoadedProject(parsed);
         commit(() => merged, true, `Importa progetto "${merged.name}"`);
         set({
           selectedWallId: null,
           selectedOpeningId: null,
+          selectedSkylightId: null,
           selectedFurnitureIds: [],
           selectedRoomId2D: null,
           selectedRoomId3D: null,
         });
         const lvlCount = merged.levels?.length ?? 1;
         get().showToast(
-          `Progetto "${merged.name}" importato (${lvlCount} ${lvlCount === 1 ? 'piano' : 'piani'})`,
+          `Progetto "${merged.name}" caricato e salvato in locale (${lvlCount} ${lvlCount === 1 ? 'piano' : 'piani'})`,
           'success'
         );
         return true;
@@ -1938,6 +2096,7 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       set({
         selectedWallId: null,
         selectedOpeningId: null,
+        selectedSkylightId: null,
         selectedFurnitureIds: [],
         selectedRoomId2D: null,
       }),
@@ -1958,6 +2117,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
       get().updateRenderSettings({ cameraMode }, true, 'Vista camera 3D'),
     setLevelViewMode3D: (levelViewMode3D) =>
       get().updateRenderSettings({ levelViewMode3D }, true, 'Modalità livelli 3D'),
+    setRoofViewMode3D: (roofViewMode3D) =>
+      get().updateRenderSettings({ roofViewMode3D }, true, 'Visibilità tetto 3D'),
     setFloorTexture: (floorTexture) =>
       get().updateRenderSettings(
         {
@@ -1990,3 +2151,28 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
     },
   };
 });
+
+// Idratazione automatica all'avvio da IndexedDB: ripristina sempre la copia più recente e completa
+// (incluse piantine ad alta risoluzione e progetti multi-piano > 5 MB che eccedono la quota localStorage).
+if (typeof window !== 'undefined') {
+  void readProjectFromIndexedDb().then((idbRecord) => {
+    if (userMutatedSinceBoot) return;
+    if (idbRecord) {
+      const localTs = initialLocalStorageSnapshot.savedAt;
+      const shouldPreferIdb =
+        !initialLocalStorageSnapshot.rawProject ||
+        idbRecord.savedAt > localTs ||
+        (idbRecord.savedAt >= localTs && initialLocalStorageSnapshot.strippedFloorplans);
+      if (shouldPreferIdb) {
+        const hydrated = normalizeLoadedProject(idbRecord.project);
+        useProjectStore.setState((s) => ({
+          project: hydrated,
+          historyVersion: s.historyVersion + 1,
+        }));
+      }
+    } else if (initialLocalStorageSnapshot.rawProject) {
+      // Prima migrazione da localStorage -> IndexedDB
+      persistProjectToStorage(useProjectStore.getState().project, true);
+    }
+  });
+}

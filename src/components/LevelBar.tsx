@@ -12,12 +12,13 @@ import {
   Copy,
   Eye,
   EyeOff,
+  Home,
   Layers,
   Pencil,
   Trash2,
 } from 'lucide-react';
 import { useProjectStore } from '../store/useProjectStore';
-import type { LevelViewMode3D } from '../types/project';
+import type { LevelViewMode3D, RoofViewMode3D } from '../types/project';
 import { getOrderedLevelsWithElevation } from '../utils/levels';
 
 export const LevelBar: React.FC = () => {
@@ -32,6 +33,7 @@ export const LevelBar: React.FC = () => {
     copyWallsFromReferenceLevel,
     deleteLevel,
     setLevelViewMode3D,
+    setRoofViewMode3D,
   } = useProjectStore();
 
   const orderedLevels = useMemo(
@@ -46,6 +48,8 @@ export const LevelBar: React.FC = () => {
   const [draftName, setDraftName] = useState('');
 
   const levelViewMode: LevelViewMode3D = project.renderSettings.levelViewMode3D ?? 'all';
+  const roofViewMode: RoofViewMode3D = project.renderSettings.roofViewMode3D ?? 'auto';
+  const hasAnyRoof = orderedLevels.some((l) => l.roof?.enabled);
 
   const commitRename = () => {
     if (editingId && draftName.trim()) {
@@ -164,15 +168,25 @@ export const LevelBar: React.FC = () => {
           })}
         </div>
 
-        {/* Aggiungi piano sopra / seminterrato */}
+        {/* Aggiungi piano sopra / sottotetto / seminterrato */}
         <button
           type="button"
           onClick={() => addLevel('above', false)}
-          title="Aggiungi un nuovo piano superiore (es. Piano Primo, Mansarda)"
+          title="Aggiungi un nuovo piano superiore (es. Piano Primo)"
           className="px-2 py-1 rounded-lg bg-white dark:bg-slate-800 border border-dashed border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap cursor-pointer"
         >
           <ArrowUpFromLine className="w-3 h-3" />
           + Piano sopra
+        </button>
+
+        <button
+          type="button"
+          onClick={() => addLevel('attic', true)}
+          title="Aggiungi un Sottotetto / Mansarda con tetto a falde, quote altezze abitabilità e lucernari Velux (copia automaticamente i muri dal piano sottostante)"
+          className="px-2 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-dashed border-amber-400 dark:border-amber-700 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/70 text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap cursor-pointer"
+        >
+          <Home className="w-3 h-3" />
+          + Sottotetto
         </button>
 
         <button
@@ -221,6 +235,37 @@ export const LevelBar: React.FC = () => {
               <span className="hidden sm:inline">Copia muri</span>
             </button>
           </>
+        )}
+
+        {/* Controllo rapido visibilità Tetto 3D in Step 4 */}
+        {step === 4 && hasAnyRoof && (
+          <div className="inline-flex items-center p-0.5 rounded-lg bg-amber-100/80 dark:bg-amber-950/50 border border-amber-300/70 dark:border-amber-800">
+            <span className="px-1.5 text-[9px] font-bold uppercase text-amber-700 dark:text-amber-300 flex items-center gap-0.5">
+              <Home className="w-2.5 h-2.5" />
+              Tetto
+            </span>
+            {(
+              [
+                { id: 'auto', label: 'Auto' },
+                { id: 'solid', label: 'Chiuso' },
+                { id: 'translucent', label: 'Trasluc.' },
+                { id: 'hidden', label: 'Off' },
+              ] as { id: RoofViewMode3D; label: string }[]
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setRoofViewMode3D(opt.id)}
+                className={`px-1.5 py-0.5 rounded-md text-[10px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  roofViewMode === opt.id
+                    ? 'bg-amber-600 text-white shadow-xs'
+                    : 'text-amber-800 dark:text-amber-200 hover:bg-amber-200/60 dark:hover:bg-amber-900/50'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         )}
 
         {/* Controlli 3D (Step 4) */}

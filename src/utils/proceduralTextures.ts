@@ -11,6 +11,8 @@ import type {
   FloorLayingPattern,
   FloorTextureType,
   FurnitureMaterial,
+  RoofInnerFinish,
+  RoofOuterMaterial,
   RoomFinish,
 } from '../types/project';
 
@@ -1295,4 +1297,196 @@ export function getFurnitureMaterialMaps(
   }
 
   return null;
+}
+
+// =========================================================================
+// TEXTURE PROCEDURALI COPERTURA TETTO (TEGOLE, ARDESIA, LAMIERA, LEGNO)
+// =========================================================================
+const roofOuterCache = new Map<string, { diffuse: HTMLCanvasElement; bump: HTMLCanvasElement }>();
+
+function createRoofOuterPair(
+  material: RoofOuterMaterial
+): { diffuse: HTMLCanvasElement; bump: HTMLCanvasElement } {
+  const size = 512;
+  const diffCanvas = document.createElement('canvas');
+  diffCanvas.width = size;
+  diffCanvas.height = size;
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = size;
+  bumpCanvas.height = size;
+  const dctx = diffCanvas.getContext('2d')!;
+  const bctx = bumpCanvas.getContext('2d')!;
+
+  if (material === 'terracotta') {
+    // Coppi / tegole italiane a file sfalsate con gradiente cilindrico e variazione cromatica naturale
+    dctx.fillStyle = '#9c4c34';
+    dctx.fillRect(0, 0, size, size);
+    bctx.fillStyle = '#606060';
+    bctx.fillRect(0, 0, size, size);
+
+    const cols = 8;
+    const rows = 6;
+    const cw = size / cols;
+    const rh = size / rows;
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const x = c * cw;
+        const y = r * rh;
+        const shade = ((r * 13 + c * 7) % 9) - 4;
+        const baseR = Math.max(120, Math.min(205, 168 + shade * 4));
+        const baseG = Math.max(55, Math.min(120, 82 + shade * 3));
+        const baseB = Math.max(40, Math.min(90, 56 + shade * 2));
+
+        const grad = dctx.createLinearGradient(x, y, x + cw, y);
+        grad.addColorStop(0, `rgb(${Math.round(baseR * 0.68)},${Math.round(baseG * 0.66)},${Math.round(baseB * 0.65)})`);
+        grad.addColorStop(0.45, `rgb(${baseR},${baseG},${baseB})`);
+        grad.addColorStop(0.75, `rgb(${Math.min(230, Math.round(baseR * 1.12))},${Math.min(160, Math.round(baseG * 1.1))},${Math.min(130, Math.round(baseB * 1.08))})`);
+        grad.addColorStop(1, `rgb(${Math.round(baseR * 0.62)},${Math.round(baseG * 0.6)},${Math.round(baseB * 0.6)})`);
+        dctx.fillStyle = grad;
+        dctx.fillRect(x, y, cw, rh);
+
+        // Ombra sovrapposizione fila superiore
+        const rowGrad = dctx.createLinearGradient(x, y, x, y + rh * 0.22);
+        rowGrad.addColorStop(0, 'rgba(35,15,10,0.42)');
+        rowGrad.addColorStop(1, 'rgba(35,15,10,0)');
+        dctx.fillStyle = rowGrad;
+        dctx.fillRect(x, y, cw, rh * 0.22);
+
+        const bGrad = bctx.createLinearGradient(x, y, x + cw, y);
+        bGrad.addColorStop(0, '#383838');
+        bGrad.addColorStop(0.5, '#f0f0f0');
+        bGrad.addColorStop(1, '#383838');
+        bctx.fillStyle = bGrad;
+        bctx.fillRect(x, y, cw, rh - 3);
+        bctx.fillStyle = '#202020';
+        bctx.fillRect(x, y + rh - 3, cw, 3);
+      }
+    }
+  } else if (material === 'slate') {
+    // Ardesia grigio antracite a scandole sfalsate
+    dctx.fillStyle = '#3b424d';
+    dctx.fillRect(0, 0, size, size);
+    bctx.fillStyle = '#808080';
+    bctx.fillRect(0, 0, size, size);
+
+    const cols = 6;
+    const rows = 8;
+    const cw = size / cols;
+    const rh = size / rows;
+    for (let r = 0; r < rows; r++) {
+      const shift = (r % 2) * (cw * 0.5);
+      for (let c = -1; c <= cols; c++) {
+        const x = c * cw + shift;
+        const y = r * rh;
+        const delta = ((r * 11 + c * 17 + 100) % 7) - 3;
+        const v = 64 + delta * 4;
+        dctx.fillStyle = `rgb(${v},${v + 5},${v + 12})`;
+        dctx.fillRect(x + 1, y + 1, cw - 2, rh - 2);
+        dctx.strokeStyle = 'rgba(15,20,28,0.55)';
+        dctx.lineWidth = 2;
+        dctx.strokeRect(x + 1, y + 1, cw - 2, rh - 2);
+
+        bctx.fillStyle = `rgb(${155 + delta * 8},${155 + delta * 8},${155 + delta * 8})`;
+        bctx.fillRect(x + 2, y + 2, cw - 4, rh - 4);
+        bctx.fillStyle = '#2a2a2a';
+        bctx.fillRect(x, y + rh - 3, cw, 3);
+      }
+    }
+  } else if (material === 'metal') {
+    // Lamiera aggraffata moderna (standing seam) con nervature verticali lungo la pendenza
+    dctx.fillStyle = '#4f5864';
+    dctx.fillRect(0, 0, size, size);
+    bctx.fillStyle = '#787878';
+    bctx.fillRect(0, 0, size, size);
+
+    const panels = 5;
+    const pw = size / panels;
+    for (let i = 0; i < panels; i++) {
+      const x = i * pw;
+      const g = dctx.createLinearGradient(x, 0, x + pw, 0);
+      g.addColorStop(0, '#3e4650');
+      g.addColorStop(0.08, '#5b6572');
+      g.addColorStop(0.5, '#525b67');
+      g.addColorStop(0.92, '#49525e');
+      g.addColorStop(1, '#363d46');
+      dctx.fillStyle = g;
+      dctx.fillRect(x, 0, pw, size);
+
+      // Giunto aggraffato in rilievo
+      dctx.fillStyle = '#6c7785';
+      dctx.fillRect(x, 0, 5, size);
+      dctx.fillStyle = '#2f363f';
+      dctx.fillRect(x + 5, 0, 3, size);
+
+      bctx.fillStyle = '#f2f2f2';
+      bctx.fillRect(x, 0, 6, size);
+      bctx.fillStyle = '#303030';
+      bctx.fillRect(x + 6, 0, 3, size);
+    }
+  } else {
+    // Scandole in legno di cedro
+    dctx.fillStyle = '#8b6546';
+    dctx.fillRect(0, 0, size, size);
+    bctx.fillStyle = '#858585';
+    bctx.fillRect(0, 0, size, size);
+
+    const cols = 8;
+    const rows = 6;
+    const cw = size / cols;
+    const rh = size / rows;
+    for (let r = 0; r < rows; r++) {
+      const shift = (r % 2) * (cw * 0.45);
+      for (let c = -1; c <= cols; c++) {
+        const x = c * cw + shift;
+        const y = r * rh;
+        const delta = ((r * 7 + c * 19 + 50) % 9) - 4;
+        dctx.fillStyle = `rgb(${138 + delta * 5},${100 + delta * 4},${70 + delta * 3})`;
+        dctx.fillRect(x + 1, y + 1, cw - 2, rh - 2);
+        dctx.fillStyle = 'rgba(42,26,14,0.38)';
+        dctx.fillRect(x, y + rh - 3, cw, 3);
+
+        bctx.fillStyle = `rgb(${150 + delta * 6},${150 + delta * 6},${150 + delta * 6})`;
+        bctx.fillRect(x + 1, y + 1, cw - 2, rh - 4);
+        bctx.fillStyle = '#282828';
+        bctx.fillRect(x, y + rh - 3, cw, 3);
+      }
+    }
+  }
+
+  return { diffuse: diffCanvas, bump: bumpCanvas };
+}
+
+/** Texture PBR per il manto di copertura esterno del tetto (UV in metri reali, ~1.4 m per ripetizione) */
+export function getRoofOuterPbrTextures(
+  material: RoofOuterMaterial
+): { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture } {
+  let pair = roofOuterCache.get(material);
+  if (!pair) {
+    pair = createRoofOuterPair(material);
+    roofOuterCache.set(material, pair);
+  }
+  const rep = material === 'metal' ? 0.55 : 0.72;
+  return {
+    map: configureTex(pair.diffuse, rep, rep, true),
+    bumpMap: configureTex(pair.bump, rep, rep, false),
+  };
+}
+
+/** Texture doghe legno per intradosso tetto mansardato (legno naturale o sbiancato) */
+export function getRoofInnerCeilingTextures(
+  finish: RoofInnerFinish
+): { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture } | null {
+  if (finish === 'plaster') return null;
+  const baseHex = finish === 'wood_white' ? '#ece7de' : '#c69a6b';
+  const key = `roof_inner_${finish}`;
+  let pair = pairCache.get(key);
+  if (!pair) {
+    pair = createFurnitureWoodPair(baseHex);
+    pairCache.set(key, pair);
+  }
+  return {
+    map: configureTex(pair.diffuse, 0.85, 0.85, true),
+    bumpMap: configureTex(pair.bump, 0.85, 0.85, false),
+  };
 }

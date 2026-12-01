@@ -18,7 +18,17 @@ export interface FloorStrip {
 export interface DetectedRoom {
   id: string;
   name: string;
-  kind: 'bagno' | 'cucina' | 'soggiorno_cucina' | 'soggiorno' | 'camera' | 'studio' | 'scale' | 'giardino' | 'generica';
+  kind:
+    | 'bagno'
+    | 'cucina'
+    | 'soggiorno_cucina'
+    | 'soggiorno'
+    | 'camera'
+    | 'studio'
+    | 'scale'
+    | 'terrazzo'
+    | 'giardino'
+    | 'generica';
   areaSqm: number;
   perimeterM: number;
   bounds: {
@@ -253,17 +263,36 @@ function classifyRoomFromFurniture(items: Furniture[]): {
   const hasSingleBed = types.has('bed_single') || types.has('bed_bunk');
   const hasStudy = types.has('desk') || types.has('bookshelf');
   const hasStairs =
-    types.has('stairs_straight') || types.has('stairs_l') || types.has('stairs_u');
-  const hasGarden = items.some(
+    types.has('stairs_straight') ||
+    types.has('stairs_l') ||
+    types.has('stairs_u') ||
+    types.has('stairs_retractable');
+  const hasTerrace = items.some(
     (f) =>
-      f.category === 'Giardino' ||
       f.category === 'Balconi & Terrazze' ||
-      f.geometryType.startsWith('garden_') ||
       f.geometryType.startsWith('balcony_') ||
-      f.geometryType === 'terrace_slab'
+      f.geometryType.startsWith('railing_') ||
+      f.geometryType === 'terrace_slab' ||
+      f.geometryType === 'parapet_wall' ||
+      f.geometryType === 'arch_parapet_wall'
+  );
+  const hasTrueGarden = items.some(
+    (f) =>
+      f.geometryType === 'garden_lawn' ||
+      f.geometryType === 'garden_tree' ||
+      f.geometryType === 'garden_hedge' ||
+      f.geometryType === 'garden_pool' ||
+      f.geometryType === 'garden_fence'
+  );
+  const hasAnyGarden = items.some(
+    (f) => f.category === 'Giardino' || f.geometryType.startsWith('garden_')
   );
 
-  if (hasGarden && !hasBath && !hasKitchen && !hasDoubleBed && !hasSingleBed) {
+  // Se ci sono ringhiere / parapetti / balconi senza prato/alberi/piscina, è un Terrazzo (non un Giardino!)
+  if (hasTerrace && !hasTrueGarden && !hasBath && !hasKitchen && !hasDoubleBed && !hasSingleBed) {
+    return { kind: 'terrazzo', baseName: 'Terrazzo' };
+  }
+  if (hasAnyGarden && !hasBath && !hasKitchen && !hasDoubleBed && !hasSingleBed) {
     return { kind: 'giardino', baseName: 'Giardino' };
   }
   if (hasBath && !hasKitchen && !hasDoubleBed && !hasSingleBed) {

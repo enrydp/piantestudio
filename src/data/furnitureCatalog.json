@@ -459,6 +459,15 @@
     "tipoGeometria": "stairs_u"
   },
   {
+    "id": "stairs-retractable",
+    "nome": "Scala retrattile / Botola sottotetto",
+    "categoria": "Scale",
+    "dimensioni": { "width": 75, "depth": 125, "height": 270 },
+    "coloreDefault": "#b88a5e",
+    "materialeDefault": "wood",
+    "tipoGeometria": "stairs_retractable"
+  },
+  {
     "id": "garden-lawn",
     "nome": "Prato / Tappeto erboso",
     "categoria": "Giardino",

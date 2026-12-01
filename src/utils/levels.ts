@@ -5,17 +5,19 @@
  * - Identificazione del livello di riferimento "Ghost" (carta lucida 2D)
  * - Calcolo del bounding box globale su tutti i piani dell'edificio
  */
-import type { FloorLevel, ProjectData } from '../types/project';
+import type { FloorLevel, ProjectData, RoofConfig } from '../types/project';
 import { getWallsBounds } from './geometry';
+import { cloneRoofConfig } from './roof';
 
 export interface LevelWithElevation extends FloorLevel {
   /** Quota altimetrica del piano di calpestio in metri (Piano Terra = 0.00 m) */
   elevationY: number;
-  /** Sigla compatta (es. S1, PT, P1, P2) */
+  /** Sigla compatta (es. S1, PT, P1, P2, ST) */
   shortCode: string;
 }
 
-export function getLevelShortCode(order: number): string {
+export function getLevelShortCode(order: number, roof?: RoofConfig): string {
+  if (roof?.enabled) return 'ST';
   if (order === 0) return 'PT';
   if (order > 0) return `P${order}`;
   return `S${Math.abs(order)}`;
@@ -56,6 +58,7 @@ export function cloneFloorLevel(lvl: FloorLevel): FloorLevel {
     openings: lvl.openings.map((o) => ({ ...o })),
     furniture: lvl.furniture.map((f) => ({ ...f })),
     roomFinishes: clonedFinishes,
+    roof: cloneRoofConfig(lvl.roof),
   };
 }
 
@@ -82,6 +85,7 @@ export function ensureProjectLevels(p: ProjectData): ProjectData {
       openings: p.openings,
       furniture: p.furniture,
       roomFinishes: p.roomFinishes,
+      roof: p.roof,
     };
     return {
       ...p,
@@ -105,6 +109,7 @@ export function ensureProjectLevels(p: ProjectData): ProjectData {
           openings: p.openings,
           furniture: p.furniture,
           roomFinishes: p.roomFinishes,
+          roof: p.roof,
         }
       : l
   );
@@ -159,7 +164,7 @@ export function getOrderedLevelsWithElevation(project: ProjectData): LevelWithEl
   return sorted.map((l, idx) => ({
     ...l,
     elevationY: elevations[idx],
-    shortCode: getLevelShortCode(l.order),
+    shortCode: getLevelShortCode(l.order, l.roof),
   }));
 }
 

@@ -36,6 +36,7 @@ import type {
   ProjectData,
 } from '../types/project';
 import { getOpeningCenter, getWallsBounds, wallAngleRad } from '../utils/geometry';
+import { getRoomDisplayName } from '../utils/floorFinishes';
 import type { DetectedRoom } from '../utils/rooms';
 import {
   isHvacGenerator,
@@ -405,6 +406,7 @@ export const MepBlueprintCanvas: React.FC<MepBlueprintCanvasProps> = ({
         {/* 1. STANZE RILEVATE */}
         {rooms.map((rm) => {
           const elecInfo = roomBreakdownMap.get(rm.id);
+          const roomLabel = getRoomDisplayName(rm, project.roomFinishes, project.renderSettings);
           return (
             <g key={rm.id}>
               {rm.floorStrips.map((st, idx) => (
@@ -417,11 +419,13 @@ export const MepBlueprintCanvas: React.FC<MepBlueprintCanvasProps> = ({
                   fill={
                     rm.kind === 'giardino'
                       ? 'rgba(34,197,94,0.12)'
-                      : rm.kind === 'bagno'
-                        ? 'rgba(14,165,233,0.11)'
-                        : rm.kind === 'cucina' || rm.kind === 'soggiorno_cucina'
-                          ? 'rgba(245,158,11,0.09)'
-                          : 'rgba(148,163,184,0.08)'
+                      : rm.kind === 'terrazzo'
+                        ? 'rgba(217,119,6,0.11)'
+                        : rm.kind === 'bagno'
+                          ? 'rgba(14,165,233,0.11)'
+                          : rm.kind === 'cucina' || rm.kind === 'soggiorno_cucina'
+                            ? 'rgba(245,158,11,0.09)'
+                            : 'rgba(148,163,184,0.08)'
                   }
                 />
               ))}
@@ -434,7 +438,7 @@ export const MepBlueprintCanvas: React.FC<MepBlueprintCanvasProps> = ({
                 fontWeight="700"
                 opacity={0.82}
               >
-                {rm.name}
+                {roomLabel}
               </text>
               <text
                 x={rm.bounds.centerX}

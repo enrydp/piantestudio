@@ -170,6 +170,7 @@ export type FurnitureGeometryType =
   | 'stairs_straight'
   | 'stairs_l'
   | 'stairs_u'
+  | 'stairs_retractable'
   | 'garden_lawn'
   | 'garden_deck'
   | 'garden_pool'
@@ -305,11 +306,66 @@ export interface RoomFinish {
 export type CameraMode3D = 'orbit' | 'top' | 'dollhouse' | 'first_person';
 export type RenderStylePreset = 'realistic' | 'studio' | 'evening' | 'cartoon' | 'sketch';
 export type LevelViewMode3D = 'all' | 'active' | 'exploded';
+export type RoofType = 'gable' | 'shed' | 'hip' | 'flat';
+export type RoofRidgeDirection = 'x' | 'y';
+export type RoofShedHighSide = 'north' | 'south' | 'west' | 'east';
+export type RoofOuterMaterial = 'terracotta' | 'slate' | 'metal' | 'wood';
+export type RoofInnerFinish = 'plaster' | 'wood_beams' | 'wood_white';
+export type RoofViewMode3D = 'auto' | 'solid' | 'translucent' | 'hidden';
+
+/** Finestra da tetto (lucernario / tipo Velux) appoggiata sulla falda del sottotetto */
+export interface RoofSkylight {
+  id: string;
+  /** Centro X in metri reali */
+  x: number;
+  /** Centro Y in metri reali */
+  y: number;
+  /** Larghezza (parallela al colmo) in metri (default 0.78 m) */
+  width: number;
+  /** Lunghezza lungo la falda in metri (default 1.18 m) */
+  height: number;
+  /** Colore telaio HEX opzionale */
+  color?: string;
+}
+
+/** Configurazione del tetto / sottotetto (mansarda abitabile o di servizio) per un livello */
+export interface RoofConfig {
+  /** Se true, il livello ha copertura a falde/mansardata */
+  enabled: boolean;
+  /** Tipologia copertura: 2 falde (capanna), 1 falda, 4 falde (padiglione), piano */
+  type: RoofType;
+  /** Orientamento colmo per 2 falde ('x' = orizzontale, 'y' = verticale) */
+  ridgeDirection: RoofRidgeDirection;
+  /** Posizione normalizzata del colmo (0.15..0.85, default 0.50 = simmetrico) per 2 falde */
+  ridgePosition: number;
+  /** Lato più alto per tetto a 1 falda */
+  shedHighSide?: RoofShedHighSide;
+  /** Altezza interna in gronda (1ª falda: Nord/sopra o Ovest/sinistra) in metri (0..4.5 m) */
+  eaveHeight: number;
+  /** Altezza interna in gronda opposta oltre il colmo (2ª falda: Sud/sotto o Est/destra) per tetti a 2 falde; se omessa coincide con eaveHeight */
+  eaveHeightSecond?: number;
+  /** Altezza interna al colmo (punto più alto) in metri (es. 3.10 m) */
+  ridgeHeight: number;
+  /** Sporgenza gronda esterna oltre il perimetro muri in metri (default 0.45 m) */
+  overhang: number;
+  /** Spessore strutturale del pacchetto tetto in metri (default 0.24 m) */
+  thickness: number;
+  /** Manto di copertura esterno */
+  outerMaterial: RoofOuterMaterial;
+  /** Finitura interna (intradosso) */
+  innerFinish: RoofInnerFinish;
+  /** Mostra linee di colmo, iso-altezze e fascia bassa (< 1.50 m) in 2D */
+  showOverlay2D?: boolean;
+  /** Soglia altezza minima utile abitabile in metri (default 1.50 m) */
+  habitableMinHeight?: number;
+  /** Lucernari / finestre da tetto (tipo Velux) */
+  skylights: RoofSkylight[];
+}
 
 /** Singolo piano / livello dell'edificio all'interno dello stesso progetto */
 export interface FloorLevel {
   id: string;
-  /** Nome visualizzato (es. "Piano Terra", "Piano Primo", "Seminterrato") */
+  /** Nome visualizzato (es. "Piano Terra", "Piano Primo", "Sottotetto", "Seminterrato") */
   name: string;
   /** Ordine verticale: -1 = Seminterrato, 0 = Piano Terra, 1 = Piano Primo, ecc. */
   order: number;
@@ -317,6 +373,8 @@ export interface FloorLevel {
   floorHeight: number;
   /** Spessore del solaio strutturale in metri (default 0.25) */
   slabThickness: number;
+  /** Configurazione opzionale sottotetto / mansarda con tetto a falde */
+  roof?: RoofConfig;
   floorplan: FloorplanImage | null;
   calibration: CalibrationData;
   walls: Wall[];
@@ -334,6 +392,8 @@ export interface RenderSettings {
   cameraMode: CameraMode3D;
   /** Modalità visualizzazione livelli 3D (tutti impilati, solo attivo, vista esplosa) */
   levelViewMode3D?: LevelViewMode3D;
+  /** Modalità visualizzazione tetto 3D per livelli mansardati (auto, chiuso, traslucido, nascosto) */
+  roofViewMode3D?: RoofViewMode3D;
   /** Texture del pavimento predefinita */
   floorTexture: FloorTextureType;
   /** Colore principale del pavimento HEX predefinito */
@@ -375,7 +435,8 @@ export type EditorTool =
   | 'move_floorplan'
   | 'wall'
   | 'demolish'
-  | 'place_opening';
+  | 'place_opening'
+  | 'place_skylight';
 
 /** Impostazioni salvate della sezione Step 5 (Impianti & Vernice), incluse in Undo/Redo e JSON */
 export interface MepSettings {
@@ -427,6 +488,8 @@ export interface ProjectData {
   furniture: Furniture[];
   /** Finiture per singola stanza del piano attivo */
   roomFinishes?: Record<string, RoomFinish>;
+  /** Configurazione tetto / sottotetto del piano attivo */
+  roof?: RoofConfig;
   renderSettings: RenderSettings;
   /** Configurazione impianti & vernice (Step 5) */
   mepSettings?: MepSettings;

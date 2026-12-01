@@ -34,6 +34,7 @@ import {
 } from '../utils/floorFinishes';
 import { getFloor2DPatternSpec } from '../utils/proceduralTextures';
 import { CmNumberInput } from './CmNumberInput';
+import { ROOM_NAME_PRESETS } from './RoomNamesSection';
 
 /** Mini icona SVG schematica per ogni tipo di posa */
 const LayingPatternIcon: React.FC<{ pattern: FloorLayingPattern; active: boolean }> = ({
@@ -334,40 +335,72 @@ export const RoomFinishesPanel: React.FC = () => {
           })}
         </div>
 
-        {/* Nome personalizzato della stanza attiva */}
+        {/* Nome personalizzato della stanza attiva (indipendente dai mobili inseriti) */}
         {activeRoom && (
-          <div className="pt-1 flex items-center gap-1.5">
-            <input
-              type="text"
-              value={finish.customName ?? ''}
-              placeholder={activeRoom.name}
-              onFocus={() => {
-                roomNameEditCapturedRef.current = false;
-              }}
-              onChange={(e) => {
-                if (!roomNameEditCapturedRef.current) {
-                  pushHistorySnapshot('Rinomina stanza');
-                  roomNameEditCapturedRef.current = true;
-                }
-                patchRoom({ customName: e.target.value }, false);
-              }}
-              onBlur={() => {
-                roomNameEditCapturedRef.current = false;
-              }}
-              aria-label="Nome stanza"
-              title="Rinomina questa stanza (es. Soggiorno, Cucina, Bagno)"
-              className="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
-            />
-            {isCustom && (
-              <button
-                type="button"
-                onClick={() => resetRoomFinish(activeRoom.id)}
-                title="Ripristina finitura predefinita per questa stanza"
-                className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-              </button>
-            )}
+          <div className="pt-1.5 space-y-1.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                Nome stanza (fisso, indipendente dai mobili)
+              </span>
+              {finish.customName?.trim() && (
+                <button
+                  type="button"
+                  onClick={() => patchRoom({ customName: '' }, true)}
+                  className="text-[10px] text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
+                >
+                  Auto ({activeRoom.name})
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <input
+                type="text"
+                value={finish.customName ?? ''}
+                placeholder={activeRoom.name}
+                onFocus={() => {
+                  roomNameEditCapturedRef.current = false;
+                }}
+                onChange={(e) => {
+                  if (!roomNameEditCapturedRef.current) {
+                    pushHistorySnapshot('Rinomina stanza');
+                    roomNameEditCapturedRef.current = true;
+                  }
+                  patchRoom({ customName: e.target.value }, false);
+                }}
+                onBlur={() => {
+                  roomNameEditCapturedRef.current = false;
+                }}
+                aria-label="Nome stanza"
+                title="Rinomina questa stanza (es. Terrazzo, Soggiorno, Cucina, Bagno)"
+                className="flex-1 px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-[11px] font-medium text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              {isCustom && (
+                <button
+                  type="button"
+                  onClick={() => resetRoomFinish(activeRoom.id)}
+                  title="Ripristina finitura predefinita per questa stanza"
+                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {ROOM_NAME_PRESETS.map((preset) => (
+                <button
+                  key={preset}
+                  type="button"
+                  onClick={() => patchRoom({ customName: preset }, true)}
+                  className={`px-1.5 py-0.5 rounded-md border text-[10px] font-medium transition-colors cursor-pointer ${
+                    (finish.customName ?? '').trim().toLowerCase() === preset.toLowerCase()
+                      ? 'bg-blue-600 text-white border-blue-600'
+                      : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:border-blue-400'
+                  }`}
+                >
+                  {preset}
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </section>

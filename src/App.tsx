@@ -41,6 +41,8 @@ export const App: React.FC = () => {
     selectedOpeningId,
     deleteOpening,
     duplicateOpening,
+    selectedSkylightId,
+    deleteSkylight,
     clearSelection,
     showShortcutsModal,
     setShowShortcutsModal,
@@ -189,7 +191,10 @@ export const App: React.FC = () => {
       }
 
       if (e.key === 'Delete' || e.key === 'Backspace') {
-        if (step === 0 && selectedWallId) {
+        if (selectedSkylightId) {
+          e.preventDefault();
+          deleteSkylight(selectedSkylightId);
+        } else if (step === 0 && selectedWallId) {
           e.preventDefault();
           deleteWall(selectedWallId);
         } else if (step === 1 && selectedOpeningId) {
@@ -218,6 +223,8 @@ export const App: React.FC = () => {
     selectedOpeningId,
     deleteOpening,
     duplicateOpening,
+    selectedSkylightId,
+    deleteSkylight,
     clearSelection,
     showShortcutsModal,
     setShowShortcutsModal,

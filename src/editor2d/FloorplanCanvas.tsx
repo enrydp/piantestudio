@@ -65,6 +65,12 @@ import { WallLayer } from './WallLayer';
 import { OpeningLayer } from './OpeningLayer';
 import { FurnitureLayer } from './FurnitureLayer';
 import { RoomFinishesLayer } from './RoomFinishesLayer';
+import { RoofOverlayLayer } from './RoofOverlayLayer';
+import {
+  detectFurnitureRoofCollisions,
+  getRoofFootprintBounds,
+  getRoofInteriorHeightAt,
+} from '../utils/roof';
 
 interface FloorplanCanvasProps {
   onLoadSampleFloorplan: () => void;
@@ -113,6 +119,10 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
     selectWall,
     selectedOpeningId,
     selectOpening,
+    selectedSkylightId,
+    selectSkylight,
+    addSkylight,
+    updateSkylight,
     selectedFurnitureIds,
     selectFurniture,
     toggleFurnitureSelection,
@@ -149,8 +159,16 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
   );
 
   const detectedRooms = useMemo(
-    () => (step === 2 || step === 3 ? detectRooms(project.walls, project.furniture) : []),
-    [step, project.walls, project.furniture]
+    () =>
+      step === 2 || step === 3 || project.roof?.enabled
+        ? detectRooms(project.walls, project.furniture)
+        : [],
+    [step, project.walls, project.furniture, project.roof?.enabled]
+  );
+
+  const roofBounds = useMemo(
+    () => (project.roof?.enabled ? getRoofFootprintBounds(project.walls) : undefined),
+    [project.roof?.enabled, project.walls]
   );
 
   const isDark = theme === 'dark';
@@ -286,12 +304,31 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
     };
   }, [project.floorplan, project.calibration.pixelsPerMeter]);
 
-  // Calcolo collisioni mobili (sovrapposizione mobile-mobile o blocco porta)
-  const conflicts = useMemo(
-    () => detectFurnitureCollisions(project.furniture, project.openings, project.walls),
-    [project.furniture, project.openings, project.walls]
-  );
+  // Calcolo collisioni mobili (sovrapposizione, blocco porta o interferenza in altezza con falda del tetto)
+  const conflicts = useMemo(() => {
+    const base = detectFurnitureCollisions(project.furniture, project.openings, project.walls);
+    if (!project.roof?.enabled || !roofBounds) return base;
+    const roofHits = detectFurnitureRoofCollisions(project.furniture, project.roof, roofBounds);
+    const merged: Record<string, string> = { ...base };
+    for (const [fid, hit] of Object.entries(roofHits)) {
+      merged[fid] = merged[fid] ? `${merged[fid]} • ${hit.message}` : hit.message;
+    }
+    return merged;
+  }, [project.furniture, project.openings, project.walls, project.roof, roofBounds]);
   const conflictCount = Object.keys(conflicts).length;
+
+  const cursorRoofHeight = useMemo(() => {
+    if (!project.roof?.enabled || !roofBounds) return null;
+    if (
+      cursorMeters.x < roofBounds.minX - 0.5 ||
+      cursorMeters.x > roofBounds.maxX + 0.5 ||
+      cursorMeters.y < roofBounds.minY - 0.5 ||
+      cursorMeters.y > roofBounds.maxY + 0.5
+    ) {
+      return null;
+    }
+    return getRoofInteriorHeightAt(cursorMeters.x, cursorMeters.y, project.roof, roofBounds);
+  }, [project.roof, roofBounds, cursorMeters]);
 
   // Osserva il ridimensionamento del contenitore
   useEffect(() => {
@@ -579,6 +616,16 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
           setPreviewPoint(null);
         }
       }
+      return;
+    }
+
+    // STEP 1 (o qualsiasi step 2D): Inserimento lucernario / finestra da tetto (Velux) sulla falda
+    if (activeTool === 'place_skylight') {
+      const snappedX = snapToGrid ? Math.round(ptMeters.x / gridSize) * gridSize : ptMeters.x;
+      const snappedY = snapToGrid ? Math.round(ptMeters.y / gridSize) * gridSize : ptMeters.y;
+      addSkylight(snappedX, snappedY);
+      setActiveTool('select');
+      showToast('Lucernario (Velux) inserito sulla falda: trascinalo o regolane le misure a destra!', 'success');
       return;
     }
 
@@ -1226,6 +1273,28 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
             onRotateEnd={() => {}}
           />
 
+          {/* Overlay Sottotetto / Mansarda (iso-altezze, fascia bassa < 1.50 m, colmo, abitabilità e lucernari Velux) */}
+          {project.roof?.enabled && (
+            <RoofOverlayLayer
+              roof={project.roof}
+              walls={project.walls}
+              fallbackWalls={ghostLevel?.walls}
+              rooms={detectedRooms}
+              scale={view.scale}
+              isDark={isDark}
+              selectedSkylightId={selectedSkylightId}
+              interactiveSkylights={activeTool === 'select'}
+              onSelectSkylight={(id) => selectSkylight(id)}
+              onSkylightDragStart={() => pushHistorySnapshot('Sposta lucernario')}
+              onSkylightDragMove={(id, nx, ny) => {
+                const sx = snapToGrid ? Math.round(nx / gridSize) * gridSize : nx;
+                const sy = snapToGrid ? Math.round(ny / gridSize) * gridSize : ny;
+                updateSkylight(id, { x: Number(sx.toFixed(3)), y: Number(sy.toFixed(3)) }, false);
+              }}
+              onSkylightDragEnd={() => {}}
+            />
+          )}
+
           {/* Overlay Calibrazione 2 punti (Step 0, visibile solo in modalità calibrazione) */}
           {step === 0 && activeTool === 'calibrate' && (calibWorldA || calibWorldB) && (
             <Group listening={false}>
@@ -1504,6 +1573,21 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
         </div>
       )}
 
+      {activeTool === 'place_skylight' && (
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-sky-600 text-white shadow-md text-xs font-medium">
+          <span>
+            Inserimento <strong>Lucernario (Velux)</strong> — clicca in qualsiasi punto della falda in pianta
+          </span>
+          <button
+            type="button"
+            onClick={() => setActiveTool('select')}
+            className="px-2 py-0.5 rounded-lg bg-white/20 hover:bg-white/30 text-white text-[11px] font-semibold cursor-pointer"
+          >
+            Annulla
+          </button>
+        </div>
+      )}
+
       {step === 1 && activeTool === 'place_opening' && (
         <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1.5 rounded-xl bg-blue-600 text-white shadow-md text-xs font-medium pointer-events-none">
           Inserimento: <strong>{OPENING_PRESETS[activeOpeningType].label}</strong> — clicca sopra un muro per posizionarla
@@ -1625,6 +1709,23 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
           <span className="font-mono">
             X: {cursorMeters.x.toFixed(2)} m &nbsp; Y: {cursorMeters.y.toFixed(2)} m
           </span>
+          {cursorRoofHeight !== null && (
+            <>
+              <span className="text-slate-300 dark:text-slate-700">|</span>
+              <span
+                className={`font-mono font-semibold ${
+                  cursorRoofHeight < (project.roof?.habitableMinHeight ?? 1.5)
+                    ? 'text-amber-600 dark:text-amber-400'
+                    : cursorRoofHeight >= 2.4
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-sky-600 dark:text-sky-400'
+                }`}
+                title="Altezza interna sotto la falda del tetto nel punto del cursore"
+              >
+                H tetto: {cursorRoofHeight.toFixed(2)} m
+              </span>
+            </>
+          )}
           <span className="text-slate-300 dark:text-slate-700">|</span>
           <span
             className={

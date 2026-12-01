@@ -8,8 +8,14 @@
  */
 import type { Furniture, Opening, Point2D, ProjectData, Wall } from '../types/project';
 import { getOpeningCenter, getWallsBounds, wallLength } from './geometry';
+import { getRoomDisplayName } from './floorFinishes';
 import { getOrderedLevelsWithElevation } from './levels';
 import { detectRooms, type DetectedRoom } from './rooms';
+import {
+  computeSlopedCeilingAreaSqm,
+  computeWallAreaUnderRoof,
+  getRoofFootprintBounds,
+} from './roof';
 
 export type CeiLevel = 'livello1' | 'livello2' | 'livello3';
 export type PipeMaterial = 'multistrato' | 'pex' | 'ppr' | 'rame';
@@ -715,11 +721,13 @@ export function estimateMepAndPaint(
     const byType = (t: Furniture['geometryType']) => items.filter((f) => f.geometryType === t);
     const countType = (t: Furniture['geometryType']) => byType(t).length;
 
+    const roomDisplayName = getRoomDisplayName(room, project.roomFinishes, project.renderSettings);
+    const isOutdoorRoom = room.kind === 'giardino' || room.kind === 'terrazzo';
     const cd = placeRoomJunctionBox(room, config.panelPosition);
     const distPanel = Math.max(1.5, manhattan(config.panelPosition, cd));
     junctionBoxNodes.push({
       roomId: room.id,
-      roomName: room.name,
+      roomName: roomDisplayName,
       x: cd.x,
       y: cd.y,
       distanceFromPanelM: Number(distPanel.toFixed(1)),
@@ -748,7 +756,7 @@ export function estimateMepAndPaint(
       roomPoints.push({
         id: nextPointId(kind),
         roomId: room.id,
-        roomName: room.name,
+        roomName: roomDisplayName,
         kind,
         label,
         x: pt.x,
@@ -762,15 +770,19 @@ export function estimateMepAndPaint(
     const b = room.bounds;
 
     // --- A. PUNTI LUCE (1,5 mm²) ---
-    if (room.kind === 'giardino') {
+    if (isOutdoorRoom) {
       const lamps = byType('garden_lamp');
       if (lamps.length > 0) {
-        lamps.forEach((l, i) => addPt('light', `Lampioncino giardino ${i + 1}`, { x: l.x, y: l.y }, false));
+        lamps.forEach((l, i) => addPt('light', `Lampioncino esterno ${i + 1}`, { x: l.x, y: l.y }, false));
       } else {
         const count = room.areaSqm >= 20 ? 2 : 1;
         for (let i = 0; i < count; i++) {
           const lx = count === 1 ? b.centerX : b.minX + b.width * (i === 0 ? 0.3 : 0.7);
-          addPt('light', `Punto luce esterno ${i + 1}`, { x: lx, y: b.centerY });
+          addPt(
+            'light',
+            room.kind === 'terrazzo' ? `Applique terrazzo ${i + 1}` : `Punto luce esterno ${i + 1}`,
+            { x: lx, y: b.centerY }
+          );
         }
       }
     } else {
@@ -840,7 +852,7 @@ export function estimateMepAndPaint(
 
     // 2) Prese generali di parete secondo CEI 64-8
     let baseWallOutlets = 3;
-    if (room.kind === 'giardino') {
+    if (isOutdoorRoom) {
       baseWallOutlets = countType('garden_bbq') > 0 || countType('garden_pool') > 0 ? 2 : 1;
     } else if (room.kind === 'scale') {
       baseWallOutlets = 1;
@@ -861,7 +873,7 @@ export function estimateMepAndPaint(
     }
 
     const roomLevelBonusOutlets =
-      room.kind === 'giardino' || room.kind === 'scale'
+      isOutdoorRoom || room.kind === 'scale'
         ? 0
         : room.kind === 'bagno'
           ? Math.min(1, levelBonusOutlets)
@@ -876,7 +888,7 @@ export function estimateMepAndPaint(
     wallOutletAnchors.forEach((pt, idx) =>
       addPt(
         'outlet_std',
-        room.kind === 'giardino' ? `Presa stagna IP55 ${idx + 1}` : `Presa 10/16A #${idx + 1}`,
+        isOutdoorRoom ? `Presa stagna IP55 ${idx + 1}` : `Presa 10/16A #${idx + 1}`,
         pt
       )
     );
@@ -948,12 +960,12 @@ export function estimateMepAndPaint(
       addPt('tv_data', 'Presa TV / RJ45', anchor);
     }
 
-    const roomCables = accumulateRoomCables(roomPoints, cd, distPanel, room.kind === 'giardino');
+    const roomCables = accumulateRoomCables(roomPoints, cd, distPanel, isOutdoorRoom);
     allPoints.push(...roomPoints);
 
     byRoom.push({
       roomId: room.id,
-      roomName: room.name,
+      roomName: roomDisplayName,
       areaSqm: room.areaSqm,
       lightPoints: roomPoints.filter((p) => p.kind === 'light').length,
       standardOutlets: roomPoints.filter((p) => p.kind === 'outlet_std').length,
@@ -1579,24 +1591,29 @@ export function estimateMepAndPaint(
 
   let grossWallSqm = 0;
   let openingsSubtractedSqm = 0;
+  const roofBounds = project.roof?.enabled ? getRoofFootprintBounds(activeWalls) : undefined;
 
   for (const wall of activeWalls) {
     const len = wallLength(wall);
     if (len < 0.05) continue;
     const faces = detectWallPaintedFaces(wall, effectiveRooms, config.wallSides);
-    const wallArea = len * wall.height * faces;
+    const singleFaceArea = computeWallAreaUnderRoof(wall, project.roof, roofBounds);
+    const wallArea = singleFaceArea * faces;
     grossWallSqm += wallArea;
 
     const wallOps = openingsByWall.get(wall.id) ?? [];
     for (const op of wallOps) {
       const clampedW = Math.min(op.width, len);
-      const clampedH = Math.min(op.height, wall.height);
+      const avgWallH = singleFaceArea / len;
+      const clampedH = Math.min(op.height, avgWallH);
       openingsSubtractedSqm += clampedW * clampedH * faces;
     }
   }
 
   const netWallSqm = Math.max(0, grossWallSqm - openingsSubtractedSqm);
-  const ceilingSqm = config.includeCeiling ? totalFloorAreaSqm : 0;
+  const ceilingSqm = config.includeCeiling
+    ? computeSlopedCeilingAreaSqm(totalFloorAreaSqm, project.roof, roofBounds)
+    : 0;
   const totalSurfaceSqm = netWallSqm + ceilingSqm;
 
   const safeYield = Math.max(2, config.yieldSqmPerLiter);
@@ -1873,6 +1890,8 @@ export function estimateBuildingMultiLevel(
       walls: lvl.walls,
       openings: lvl.openings,
       furniture: lvl.furniture,
+      roomFinishes: lvl.roomFinishes,
+      roof: lvl.roof,
     };
     const lvlRooms = detectRooms(lvl.walls, lvl.furniture);
     const defaults = getDefaultServicePoints(levelProject, lvlRooms);

@@ -718,6 +718,44 @@ const FurniturePlanDetail: React.FC<{
     );
   }
 
+  if (t === 'stairs_retractable') {
+    const stepCount = 9;
+    return (
+      <>
+        {/* Telaio botola a soffitto (tratteggiato) */}
+        <Rect
+          x={-hw + 3}
+          y={-hd + 3}
+          width={Math.max(4, w - 6)}
+          height={Math.max(4, d - 6)}
+          stroke={stroke}
+          strokeWidth={1.4}
+          dash={[5, 3]}
+          fill="rgba(255,255,255,0.22)"
+        />
+        {/* Montanti scala retrattile */}
+        <Line points={[-hw * 0.62, -hd + 6, -hw * 0.62, hd - 6]} stroke={stroke} strokeWidth={2} />
+        <Line points={[hw * 0.62, -hd + 6, hw * 0.62, hd - 6]} stroke={stroke} strokeWidth={2} />
+        {/* Pioli / gradini */}
+        {Array.from({ length: stepCount }).map((_, i) => {
+          const sy = -hd + 8 + ((i + 0.5) / stepCount) * (d - 16);
+          return (
+            <Line
+              key={i}
+              points={[-hw * 0.62, sy, hw * 0.62, sy]}
+              stroke={stroke}
+              strokeWidth={1.2}
+              opacity={0.85}
+            />
+          );
+        })}
+        {/* Freccia salita verso la botola */}
+        <Line points={[0, hd - 9, 0, -hd + 9]} stroke={stroke} strokeWidth={1.5} listening={false} />
+        <Line points={[-5, -hd + 15, 0, -hd + 9, 5, -hd + 15]} stroke={stroke} strokeWidth={1.5} listening={false} />
+      </>
+    );
+  }
+
   if (t === 'garden_lawn') {
     const cols = Math.max(3, Math.min(8, Math.floor(w / 55)));
     const rows = Math.max(2, Math.min(6, Math.floor(d / 55)));

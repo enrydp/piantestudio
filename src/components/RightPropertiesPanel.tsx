@@ -53,7 +53,10 @@ import {
 } from '../utils/geometry';
 import { FurnitureCatalogPanel } from './FurnitureCatalogPanel';
 import { RoomFinishesPanel } from './RoomFinishesPanel';
+import { RoofConfigSection } from './RoofConfigSection';
+import { RoomNamesSection } from './RoomNamesSection';
 import { CmNumberInput } from './CmNumberInput';
+import { detectFurnitureRoofCollisions, getRoofFootprintBounds } from '../utils/roof';
 import {
   AUTO_ROOM_OPTIONS,
   detectRoomBoxAtPoint,
@@ -209,10 +212,20 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
     [project.furniture, selectedFurnitureIds]
   );
 
-  const conflicts = useMemo(
-    () => detectFurnitureCollisions(project.furniture, project.openings, project.walls),
-    [project.furniture, project.openings, project.walls]
-  );
+  const conflicts = useMemo(() => {
+    const base = detectFurnitureCollisions(project.furniture, project.openings, project.walls);
+    if (!project.roof?.enabled) return base;
+    const roofHits = detectFurnitureRoofCollisions(
+      project.furniture,
+      project.roof,
+      getRoofFootprintBounds(project.walls)
+    );
+    const merged: Record<string, string> = { ...base };
+    for (const [fid, hit] of Object.entries(roofHits)) {
+      merged[fid] = merged[fid] ? `${merged[fid]} • ${hit.message}` : hit.message;
+    }
+    return merged;
+  }, [project.furniture, project.openings, project.walls, project.roof]);
 
   const detectedRooms = useMemo(
     () => detectRooms(project.walls, project.furniture),
@@ -1003,12 +1016,21 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
                 </div>
               </div>
             )}
+
+            {/* Configurazione Sottotetto / Mansarda & Verifica Abitabilità */}
+            <RoofConfigSection mode="structure" />
+
+            {/* Rinomina stanze indipendentemente dai mobili */}
+            <RoomNamesSection />
           </>
         )}
 
         {/* ================= STEP 1 ================= */}
         {step === 1 && (
           <>
+            {/* Lucernari / Finestre da tetto (Velux) per sottotetto */}
+            <RoofConfigSection mode="openings" />
+
             {/* Controllo sfumatura muri e piantina per posizionare porte e finestre con precisione */}
             {project.floorplan && (
               <section className="space-y-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
@@ -1402,6 +1424,12 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
         {/* ================= STEP 3: Arredamento ================= */}
         {step === 3 && (
           <>
+            {/* Quote rapide Sottotetto (visibile solo se il piano è mansardato) */}
+            <RoofConfigSection mode="furnish" />
+
+            {/* Rinomina stanze a prescindere dai mobili */}
+            <RoomNamesSection />
+
             {/* Auto-arredamento opzionale per tipo di stanza */}
             <section className="space-y-2 p-3 rounded-xl bg-violet-50/70 dark:bg-violet-950/30 border border-violet-200 dark:border-violet-800/70">
               <div className="flex items-center justify-between">
@@ -1923,6 +1951,9 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
               </section>
             )}
 
+            {/* Controlli Tetto / Sottotetto 3D (visibilità e finiture) */}
+            <RoofConfigSection mode="render3d" />
+
             {/* Scelta Ambiente: Tutta la casa oppure Singola stanza */}
             {detectedRooms.length > 0 && (
               <section className="space-y-2 pb-4 border-b border-slate-200 dark:border-slate-800">
@@ -1984,6 +2015,9 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
                 </div>
               </section>
             )}
+
+            {/* Rinomina stanze anche direttamente in 3D */}
+            <RoomNamesSection />
 
             {/* Stile Rendering & Atmosfera 3D */}
             <section className="space-y-2.5 pb-4 border-b border-slate-200 dark:border-slate-800">

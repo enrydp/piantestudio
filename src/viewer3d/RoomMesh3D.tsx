@@ -11,6 +11,7 @@ import type {
   FloorTextureType,
   Opening,
   RenderSettings,
+  RoofConfig,
   RoomFinish,
   Wall,
 } from '../types/project';
@@ -21,7 +22,13 @@ import {
   getWallPlasterTextures,
 } from '../utils/proceduralTextures';
 import { getDefaultRoomFinish, resolveRoomFinish } from '../utils/floorFinishes';
+import {
+  getEffectiveWallHeightAt,
+  getRoofFootprintBounds,
+  type RoofFootprintBounds,
+} from '../utils/roof';
 import type { DetectedRoom, FloorStrip } from '../utils/rooms';
+import { RoofMesh3D, type EffectiveRoofRenderMode } from './RoofMesh3D';
 
 export interface StairCutout2D {
   x: number;
@@ -42,6 +49,12 @@ interface RoomMesh3DProps {
   roomFinishes?: Record<string, RoomFinish>;
   activeRoomFinish?: RoomFinish;
   showRoof: boolean;
+  /** Configurazione sottotetto / tetto a falde per questo piano */
+  roof?: RoofConfig;
+  /** Modalità visibilità tetto inclinato in 3D */
+  roofRenderMode?: EffectiveRoofRenderMode;
+  /** Muri di riferimento del piano inferiore per calcolare l'impronta del tetto se il sottotetto non ha ancora muri propri */
+  fallbackRoofWalls?: Wall[];
   showBaseboards?: boolean;
   showDemolishedWalls?: boolean;
   centerX?: number;
@@ -161,7 +174,9 @@ const WallWithOpenings3D: React.FC<{
   showBaseboards: boolean;
   centerX: number;
   centerZ: number;
-}> = React.memo(({ wall, openings, wallColor, roomWallPalette, showBaseboards, centerX, centerZ }) => {
+  roof?: RoofConfig;
+  roofBounds?: RoofFootprintBounds;
+}> = React.memo(({ wall, openings, wallColor, roomWallPalette, showBaseboards, centerX, centerZ, roof, roofBounds }) => {
   const len = wallLength(wall);
   const angle = wallAngleRad(wall);
   const midWorldX = (wall.start.x + wall.end.x) / 2;
@@ -213,7 +228,7 @@ const WallWithOpenings3D: React.FC<{
     }
 
     const segs = needsSubdivision ? Math.min(28, Math.max(4, Math.ceil(len / 0.25))) : 1;
-    const rawGeo = buildWallGeometryWithCSG(wall, openings, segs);
+    const rawGeo = buildWallGeometryWithCSG(wall, openings, segs, roof, roofBounds);
 
     if (!hasCustomSideColor) {
       return { geometry: rawGeo, useVertexColors: false };
@@ -272,7 +287,7 @@ const WallWithOpenings3D: React.FC<{
 
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     return { geometry: geo, useVertexColors: true };
-  }, [wall, openings, wallColor, roomWallPalette, angle, len, midWorldX, midWorldY]);
+  }, [wall, openings, wallColor, roomWallPalette, angle, len, midWorldX, midWorldY, roof, roofBounds]);
 
   const plasterMaps = useMemo(
     () => getWallPlasterTextures(Math.max(1, len / 2.2), Math.max(1, wall.height / 2.2)),
@@ -338,9 +353,24 @@ const WallWithOpenings3D: React.FC<{
       {/* Infissi per ciascuna apertura */}
       {openings.map((op) => {
         const clampedW = Math.min(op.width, Math.max(0.2, len - 0.08));
-        const clampedSill = Math.max(0, Math.min(op.sillHeight, wall.height - 0.25));
-        const clampedH = Math.min(op.height, wall.height - clampedSill - 0.04);
         const localX = (op.position - 0.5) * len;
+        let availH = wall.height;
+        if (roof?.enabled && roofBounds) {
+          const cosA = Math.cos(angle);
+          const sinA = Math.sin(angle);
+          const xA = midWorldX + (localX - clampedW / 2) * cosA;
+          const yA = midWorldY + (localX - clampedW / 2) * sinA;
+          const xB = midWorldX + (localX + clampedW / 2) * cosA;
+          const yB = midWorldY + (localX + clampedW / 2) * sinA;
+          availH = Math.min(
+            getEffectiveWallHeightAt(wall, xA, yA, roof, roofBounds),
+            getEffectiveWallHeightAt(wall, xB, yB, roof, roofBounds)
+          );
+        }
+        if (availH < 0.35) return null;
+        const clampedSill = Math.max(0, Math.min(op.sillHeight, availH - 0.25));
+        const clampedH = Math.min(op.height, availH - clampedSill - 0.04);
+        if (clampedH <= 0.05) return null;
 
         if (op.type === 'arch') {
           // Se l'arco poggia su un muretto parapetto (sillHeight > 10 cm), aggiunge copertina in pietra e cornici d'imposta
@@ -957,6 +987,9 @@ export const RoomMesh3D: React.FC<RoomMesh3DProps> = ({
   roomFinishes,
   activeRoomFinish,
   showRoof,
+  roof,
+  roofRenderMode = 'hidden',
+  fallbackRoofWalls,
   showBaseboards = true,
   showDemolishedWalls = false,
   centerX,
@@ -966,11 +999,19 @@ export const RoomMesh3D: React.FC<RoomMesh3DProps> = ({
   slabThickness = 0.04,
   stairCutouts,
 }) => {
-  const bounds = useMemo(() => getWallsBounds(walls), [walls]);
-  const effectiveCenterX = centerX ?? bounds.centerX;
-  const effectiveCenterZ = centerZ ?? bounds.centerY;
   const activeWalls = useMemo(() => walls.filter((w) => !w.demolished), [walls]);
   const demolishedWalls = useMemo(() => walls.filter((w) => w.demolished), [walls]);
+  const roofSourceWalls = useMemo(
+    () => (activeWalls.length > 0 ? activeWalls : fallbackRoofWalls ?? []),
+    [activeWalls, fallbackRoofWalls]
+  );
+  const roofBounds = useMemo(
+    () => (roof?.enabled && roofSourceWalls.length > 0 ? getRoofFootprintBounds(roofSourceWalls) : undefined),
+    [roof?.enabled, roofSourceWalls]
+  );
+  const bounds = useMemo(() => getWallsBounds(walls.length > 0 ? walls : roofSourceWalls), [walls, roofSourceWalls]);
+  const effectiveCenterX = centerX ?? bounds.centerX;
+  const effectiveCenterZ = centerZ ?? bounds.centerY;
   const floorW = Math.max(2, bounds.width);
   const floorD = Math.max(2, bounds.height);
 
@@ -1042,7 +1083,7 @@ export const RoomMesh3D: React.FC<RoomMesh3DProps> = ({
       )}
 
       {/* Soletta strutturale o pavimento singola stanza isolata */}
-      {walls.length > 0 && (
+      {(walls.length > 0 || (roof?.enabled && Boolean(roofBounds))) && (
         <FloorSlab3D
           floorW={floorW}
           floorD={floorD}
@@ -1075,7 +1116,7 @@ export const RoomMesh3D: React.FC<RoomMesh3DProps> = ({
           ) : null
         )}
 
-      {/* Muri attivi con fori CSG, colori interni per stanza e battiscopa */}
+      {/* Muri attivi con fori CSG, colori interni per stanza, taglio falda sottotetto e battiscopa */}
       {activeWalls.map((wall) => (
         <WallWithOpenings3D
           key={wall.id}
@@ -1086,6 +1127,8 @@ export const RoomMesh3D: React.FC<RoomMesh3DProps> = ({
           showBaseboards={showBaseboards}
           centerX={effectiveCenterX}
           centerZ={effectiveCenterZ}
+          roof={roof}
+          roofBounds={roofBounds}
         />
       ))}
 
@@ -1113,8 +1156,19 @@ export const RoomMesh3D: React.FC<RoomMesh3DProps> = ({
           );
         })}
 
-      {/* Soffitto opzionale (nascosto in vista casa di bambola e dall'alto, visibile in prima persona) */}
-      {showRoof && walls.length > 0 && (
+      {/* Tetto a falde per sottotetto / mansarda (con travi a vista e lucernari Velux) */}
+      {roof?.enabled && roofBounds && (
+        <RoofMesh3D
+          roof={roof}
+          bounds={roofBounds}
+          centerX={effectiveCenterX}
+          centerZ={effectiveCenterZ}
+          mode={roofRenderMode}
+        />
+      )}
+
+      {/* Soffitto piano opzionale (solo per piani non mansardati in prima persona) */}
+      {!roof?.enabled && showRoof && walls.length > 0 && (
         floorStrips && floorStrips.length > 0 ? (
           <group>
             {floorStrips.map((strip, idx) => (
