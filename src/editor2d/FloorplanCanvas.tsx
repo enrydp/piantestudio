@@ -43,6 +43,7 @@ import {
   pointMetersToWorld,
   worldToMeters,
 } from '../utils/scale';
+import { quadFromKeystoneSliders, warpPerspectiveCanvas } from '../utils/perspective';
 import {
   detectFurnitureCollisions,
   distance2D,
@@ -214,6 +215,63 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
   const multiDragOriginRef = useRef<Record<string, Point2D>>({});
 
   const floorplanImg = useHtmlImage(project.floorplan?.dataUrl ?? null);
+  const floorplanKeystoneV = project.floorplan?.keystoneV ?? 0;
+  const floorplanKeystoneH = project.floorplan?.keystoneH ?? 0;
+  const hasFloorplanKeystone =
+    Math.abs(floorplanKeystoneV) >= 0.0005 || Math.abs(floorplanKeystoneH) >= 0.0005;
+
+  // Canvas sorgente ridimensionato (max 1400px) memorizzato per applicare la correzione a trapezio live senza lag
+  const floorplanSrcCanvas = useMemo(() => {
+    if (!floorplanImg || !hasFloorplanKeystone) return null;
+    const natW = floorplanImg.naturalWidth || floorplanImg.width;
+    const natH = floorplanImg.naturalHeight || floorplanImg.height;
+    if (!natW || !natH) return null;
+    const maxDim = 1400;
+    const scale = Math.min(1, maxDim / Math.max(natW, natH));
+    const cw = Math.max(16, Math.round(natW * scale));
+    const ch = Math.max(16, Math.round(natH * scale));
+    const c = document.createElement('canvas');
+    c.width = cw;
+    c.height = ch;
+    const ctx = c.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(floorplanImg, 0, 0, cw, ch);
+    return c;
+  }, [floorplanImg, hasFloorplanKeystone]);
+
+  const [warpedFloorplan, setWarpedFloorplan] = useState<{
+    src: HTMLImageElement;
+    canvas: HTMLCanvasElement;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!floorplanImg || !hasFloorplanKeystone || !floorplanSrcCanvas) {
+      setWarpedFloorplan(null);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const quad = quadFromKeystoneSliders(floorplanKeystoneV, floorplanKeystoneH);
+      const warped = warpPerspectiveCanvas(
+        floorplanSrcCanvas,
+        quad,
+        floorplanSrcCanvas.width,
+        floorplanSrcCanvas.height
+      );
+      setWarpedFloorplan({ src: floorplanImg, canvas: warped });
+    }, 28);
+    return () => window.clearTimeout(timer);
+  }, [
+    floorplanImg,
+    floorplanSrcCanvas,
+    hasFloorplanKeystone,
+    floorplanKeystoneV,
+    floorplanKeystoneH,
+  ]);
+
+  const renderedFloorplanImg: HTMLImageElement | HTMLCanvasElement | null =
+    hasFloorplanKeystone && warpedFloorplan && warpedFloorplan.src === floorplanImg
+      ? warpedFloorplan.canvas
+      : floorplanImg;
 
   // Dimensioni reali della piantina in metri
   const floorplanMeters = useMemo(() => {
@@ -954,9 +1012,9 @@ export const FloorplanCanvas: React.FC<FloorplanCanvasProps> = ({
           </Group>
 
           {/* Immagine piantina di riferimento (nascosta in Colori/Pavimenti e Arredamento) */}
-          {step < 2 && floorplanImg && floorplanMeters && project.floorplan && (
+          {step < 2 && renderedFloorplanImg && floorplanMeters && project.floorplan && (
             <KonvaImage
-              image={floorplanImg}
+              image={renderedFloorplanImg}
               x={metersToWorld(project.floorplan.offsetX ?? 0)}
               y={metersToWorld(project.floorplan.offsetY ?? 0)}
               rotation={project.floorplan.rotation ?? 0}

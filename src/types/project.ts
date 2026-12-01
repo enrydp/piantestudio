@@ -30,6 +30,10 @@ export interface FloorplanImage {
   offsetY?: number;
   /** Rotazione della piantina in gradi (oraria in 2D) */
   rotation?: number;
+  /** Correzione prospettica a trapezio verticale (-0.35..+0.35) applicata in tempo reale sul canvas */
+  keystoneV?: number;
+  /** Correzione prospettica a trapezio orizzontale (-0.35..+0.35) applicata in tempo reale sul canvas */
+  keystoneH?: number;
 }
 
 /** Dati di calibrazione della scala */

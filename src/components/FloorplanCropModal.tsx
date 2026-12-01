@@ -133,8 +133,8 @@ export const FloorplanCropModal: React.FC<FloorplanCropModalProps> = ({
   const [sourceImgEl, setSourceImgEl] = useState<HTMLImageElement | null>(null);
   const [totalAngleDeg, setTotalAngleDeg] = useState(0);
   // Trapezio verticale e orizzontale (-0.35..+0.35 -> mostrati come -35%..+35%)
-  const [keystoneV, setKeystoneV] = useState(0);
-  const [keystoneH, setKeystoneH] = useState(0);
+  const [keystoneV, setKeystoneV] = useState(floorplan.keystoneV ?? 0);
+  const [keystoneH, setKeystoneH] = useState(floorplan.keystoneH ?? 0);
 
   const [previewUrl, setPreviewUrl] = useState(floorplan.dataUrl);
   const [transformedDims, setTransformedDims] = useState({
@@ -429,6 +429,8 @@ export const FloorplanCropModal: React.FC<FloorplanCropModalProps> = ({
           dataUrl: finalCanvas.toDataURL('image/jpeg', 0.93),
           widthPx: finalCanvas.width,
           heightPx: finalCanvas.height,
+          keystoneV: 0,
+          keystoneH: 0,
         },
         {
           scaleRatio,

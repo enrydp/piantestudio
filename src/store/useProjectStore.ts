@@ -326,7 +326,13 @@ interface ProjectStore {
   applyCadImport: (floorplan: FloorplanImage, pixelsPerMeter: number, walls: Wall[]) => void;
   setFloorplanOpacity: (opacity: number) => void;
   updateFloorplanTransform: (
-    patch: { offsetX?: number; offsetY?: number; rotation?: number },
+    patch: {
+      offsetX?: number;
+      offsetY?: number;
+      rotation?: number;
+      keystoneV?: number;
+      keystoneH?: number;
+    },
     recordHistory?: boolean
   ) => void;
   nudgeFloorplanScale: (scaleMultiplier: number) => void;
@@ -907,6 +913,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
         const oldOffX = fp.offsetX ?? 0;
         const oldOffY = fp.offsetY ?? 0;
         const oldRot = fp.rotation ?? 0;
+        const oldKeystoneV = fp.keystoneV ?? 0;
+        const oldKeystoneH = fp.keystoneH ?? 0;
 
         let nextOffX = patch.offsetX ?? oldOffX;
         let nextOffY = patch.offsetY ?? oldOffY;
@@ -914,6 +922,14 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
           patch.rotation !== undefined
             ? ((((patch.rotation + 180) % 360) + 360) % 360) - 180
             : oldRot;
+        const nextKeystoneV =
+          patch.keystoneV !== undefined
+            ? Math.max(-0.35, Math.min(0.35, patch.keystoneV))
+            : oldKeystoneV;
+        const nextKeystoneH =
+          patch.keystoneH !== undefined
+            ? Math.max(-0.35, Math.min(0.35, patch.keystoneH))
+            : oldKeystoneH;
 
         // Se cambia solo la rotazione, ruota attorno al centro della piantina per non farla uscire dallo schermo
         if (
@@ -938,6 +954,8 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
             offsetX: Number(nextOffX.toFixed(4)),
             offsetY: Number(nextOffY.toFixed(4)),
             rotation: Number(nextRot.toFixed(2)),
+            keystoneV: Number(nextKeystoneV.toFixed(4)),
+            keystoneH: Number(nextKeystoneH.toFixed(4)),
           },
         };
       }, recordHistory);
@@ -1053,11 +1071,13 @@ export const useProjectStore = create<ProjectStore>((set, get) => {
                 offsetX: 0,
                 offsetY: 0,
                 rotation: 0,
+                keystoneV: 0,
+                keystoneH: 0,
               },
             }
           : p
       );
-      get().showToast('Posizione e rotazione della piantina ripristinate', 'info');
+      get().showToast('Posizione, rotazione e trapezio della piantina ripristinati', 'info');
     },
 
     shiftActiveLevel: (dxMeters, dyMeters) => {

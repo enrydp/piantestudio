@@ -147,6 +147,7 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
     updateFloorplanTransform,
     nudgeFloorplanScale,
     resetFloorplanTransform,
+    pushHistorySnapshot,
     shiftActiveLevel,
     autoAlignActiveLevelToGhost,
     clearCalibrationPoints,
@@ -349,11 +350,13 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
                       </span>
                       {((project.floorplan.offsetX ?? 0) !== 0 ||
                         (project.floorplan.offsetY ?? 0) !== 0 ||
-                        (project.floorplan.rotation ?? 0) !== 0) && (
+                        (project.floorplan.rotation ?? 0) !== 0 ||
+                        (project.floorplan.keystoneV ?? 0) !== 0 ||
+                        (project.floorplan.keystoneH ?? 0) !== 0) && (
                         <button
                           type="button"
                           onClick={resetFloorplanTransform}
-                          title="Ripristina posizione (0, 0) e rotazione 0°"
+                          title="Ripristina posizione (0, 0), rotazione 0° e trapezio 0%"
                           className="text-[10px] text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-0.5 cursor-pointer"
                         >
                           <RotateCcw className="w-2.5 h-2.5" />
@@ -477,6 +480,119 @@ export const RightPropertiesPanel: React.FC<RightPropertiesPanelProps> = ({
                             {opt.label}
                           </button>
                         ))}
+                      </div>
+                    </div>
+
+                    {/* Correzione prospettica a Trapezio (live sul canvas sopra il Ghost) */}
+                    <div className="space-y-2 pt-1 border-t border-indigo-200/70 dark:border-indigo-800/60">
+                      {/* Trapezio Verticale */}
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[10px] text-slate-500">
+                          <span>Trapezio V (alto/basso)</span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono font-semibold text-indigo-700 dark:text-indigo-300">
+                              {((project.floorplan.keystoneV ?? 0) * 100) > 0 ? '+' : ''}
+                              {((project.floorplan.keystoneV ?? 0) * 100).toFixed(1)}%
+                            </span>
+                            {(project.floorplan.keystoneV ?? 0) !== 0 && (
+                              <button
+                                type="button"
+                                onClick={() => updateFloorplanTransform({ keystoneV: 0 })}
+                                title="Azzera Trapezio V"
+                                className="text-[9px] px-1 py-0.2 rounded bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-200 cursor-pointer"
+                              >
+                                0%
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <input
+                          type="range"
+                          min={-35}
+                          max={35}
+                          step={0.5}
+                          value={Number(((project.floorplan.keystoneV ?? 0) * 100).toFixed(1))}
+                          onPointerDown={pushHistorySnapshot}
+                          onChange={(e) =>
+                            updateFloorplanTransform(
+                              { keystoneV: Number(e.target.value) / 100 },
+                              false
+                            )
+                          }
+                          aria-label="Trapezio verticale"
+                          className="w-full accent-indigo-600 h-1.5"
+                        />
+                        <div className="grid grid-cols-4 gap-1">
+                          {([-2, -0.5, 0.5, 2] as const).map((deltaPct) => (
+                            <button
+                              key={deltaPct}
+                              type="button"
+                              onClick={() =>
+                                updateFloorplanTransform({
+                                  keystoneV: (project.floorplan?.keystoneV ?? 0) + deltaPct / 100,
+                                })
+                              }
+                              className="py-1 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 font-mono text-[10px] font-semibold cursor-pointer"
+                            >
+                              {deltaPct > 0 ? `+${deltaPct}%` : `${deltaPct}%`}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Trapezio Orizzontale */}
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[10px] text-slate-500">
+                          <span>Trapezio H (sx/dx)</span>
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono font-semibold text-indigo-700 dark:text-indigo-300">
+                              {((project.floorplan.keystoneH ?? 0) * 100) > 0 ? '+' : ''}
+                              {((project.floorplan.keystoneH ?? 0) * 100).toFixed(1)}%
+                            </span>
+                            {(project.floorplan.keystoneH ?? 0) !== 0 && (
+                              <button
+                                type="button"
+                                onClick={() => updateFloorplanTransform({ keystoneH: 0 })}
+                                title="Azzera Trapezio H"
+                                className="text-[9px] px-1 py-0.2 rounded bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-200 cursor-pointer"
+                              >
+                                0%
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                        <input
+                          type="range"
+                          min={-35}
+                          max={35}
+                          step={0.5}
+                          value={Number(((project.floorplan.keystoneH ?? 0) * 100).toFixed(1))}
+                          onPointerDown={pushHistorySnapshot}
+                          onChange={(e) =>
+                            updateFloorplanTransform(
+                              { keystoneH: Number(e.target.value) / 100 },
+                              false
+                            )
+                          }
+                          aria-label="Trapezio orizzontale"
+                          className="w-full accent-indigo-600 h-1.5"
+                        />
+                        <div className="grid grid-cols-4 gap-1">
+                          {([-2, -0.5, 0.5, 2] as const).map((deltaPct) => (
+                            <button
+                              key={deltaPct}
+                              type="button"
+                              onClick={() =>
+                                updateFloorplanTransform({
+                                  keystoneH: (project.floorplan?.keystoneH ?? 0) + deltaPct / 100,
+                                })
+                              }
+                              className="py-1 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 font-mono text-[10px] font-semibold cursor-pointer"
+                            >
+                              {deltaPct > 0 ? `+${deltaPct}%` : `${deltaPct}%`}
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     </div>
                   </div>
